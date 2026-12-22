@@ -9,7 +9,7 @@
     // Setiap URL seperti /temanusaha/namatoko akan diserve sebagai 404 oleh GitHub Pages.
     // Script ini menangkap path tersebut dan mengalihkan ke /?toko=namatoko
     (function() {
-      var base = '/temanusaha';
+      var base = window.location.hostname.endsWith('github.io') ? '/temanusaha' : '';
       var path = window.location.pathname;
       var slug = path.replace(base, '').replace(/^\/+/, '').replace(/\/+$/, '');
       

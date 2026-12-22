@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "echo 'Static site - skipping npm install'",
+  "buildCommand": "echo 'Static site - skipping vite build'",
+  "outputDirectory": ".",
+  "rewrites": [
+    {
+      "source": "/:toko([^/.]+)",
+      "destination": "/?toko=:toko"
+    }
+  ]
+}

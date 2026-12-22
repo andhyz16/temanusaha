@@ -668,7 +668,7 @@ function showStoreLandingPage(store) {
   overlay.style.cssText = 'position:fixed;inset:0;z-index:9000;overflow-y:auto;background:#f8fafc;';
   
   const businessEmoji = getBusinessEmoji(store.businessType);
-  const baseUrl = 'https://andhyz16.github.io/temanusaha';
+  const baseUrl = window.location.hostname.endsWith('github.io') ? 'https://andhyz16.github.io/temanusaha' : window.location.origin;
   const storeUrl = `${baseUrl}/${store.slug || generateSlug(store.storeName)}`;
   
   overlay.innerHTML = `
@@ -772,7 +772,7 @@ function showStoreNotFound(slug) {
   overlay.id = 'store-not-found-page';
   overlay.style.cssText = 'position:fixed;inset:0;z-index:9000;overflow-y:auto;background:#f8fafc;';
   
-  const baseUrl = 'https://andhyz16.github.io/temanusaha';
+  const baseUrl = window.location.hostname.endsWith('github.io') ? 'https://andhyz16.github.io/temanusaha' : window.location.origin;
   
   overlay.innerHTML = `
     <div style="background:linear-gradient(135deg,#064e3b,#065f46);padding:12px 16px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:10;">
@@ -3849,6 +3849,16 @@ function switchAuthMode(mode) {
   const loginTab = document.getElementById('auth-tab-login');
   const regForm = document.getElementById('form-register-store');
   const loginForm = document.getElementById('form-login-store');
+  const verifyView = document.getElementById('view-email-verification');
+
+  if (mode === 'verify') {
+    if (regForm) regForm.classList.add('hidden');
+    if (loginForm) loginForm.classList.add('hidden');
+    if (verifyView) verifyView.classList.remove('hidden');
+    return;
+  }
+
+  if (verifyView) verifyView.classList.add('hidden');
 
   if (mode === 'register') {
     if (regTab) regTab.className = 'py-2.5 rounded-lg bg-white text-emerald-800 shadow-sm transition-all flex items-center justify-center space-x-1.5';
@@ -3888,6 +3898,134 @@ function switchAuthMode(mode) {
       }
     } catch(e) {}
   }
+}
+
+
+// ==================== SISTEM ANTI EMAIL PALSU (FIREBASE EMAIL VERIFICATION) ====================
+let pendingRegistrationAccount = null;
+let pendingRegistrationDemoData = null;
+
+function showEmailVerificationScreen(email, accountData, demoData) {
+  pendingRegistrationAccount = accountData;
+  pendingRegistrationDemoData = demoData;
+  
+  const targetEl = document.getElementById('verify-email-target');
+  if (targetEl) targetEl.innerText = email;
+
+  switchAuthMode('verify');
+}
+window.showEmailVerificationScreen = showEmailVerificationScreen;
+
+async function checkEmailVerificationStatus() {
+  if (typeof firebase === 'undefined' || !firebase.auth) {
+    alert('Layanan verifikasi sedang tidak terhubung ke internet.');
+    return;
+  }
+
+  const user = firebase.auth().currentUser;
+  if (!user) {
+    alert('Sesi pendaftaran tidak ditemukan. Silakan login kembali dengan email dan password Anda.');
+    switchAuthMode('login');
+    return;
+  }
+
+  try {
+    // Reload data user dari server Firebase untuk memeriksa status verifikasi terbaru
+    await user.reload();
+
+    if (user.emailVerified) {
+      // Email valid & sudah terverifikasi!
+      if (pendingRegistrationAccount) {
+        completeVerifiedRegistration(pendingRegistrationAccount, pendingRegistrationDemoData);
+      } else {
+        alert('✅ Email Anda berhasil diverifikasi! Silakan masuk ke toko Anda.');
+        switchAuthMode('login');
+      }
+    } else {
+      alert('⚠️ Email belum terverifikasi!\n\nSilakan buka aplikasi Gmail/email Anda, cek folder Inbox atau Spam, dan klik tautan verifikasi yang kami kirimkan.\n\nSetelah itu, klik tombol ini kembali.');
+    }
+  } catch (err) {
+    console.error('Error saat reload status user:', err);
+    alert('Terjadi kesalahan saat memeriksa status verifikasi: ' + err.message);
+  }
+}
+window.checkEmailVerificationStatus = checkEmailVerificationStatus;
+
+async function resendVerificationEmail() {
+  if (typeof firebase === 'undefined' || !firebase.auth) {
+    alert('Layanan verifikasi sedang tidak terhubung.');
+    return;
+  }
+
+  const user = firebase.auth().currentUser;
+  if (!user) {
+    alert('Sesi pendaftaran tidak ditemukan. Silakan masuk terlebih dahulu.');
+    switchAuthMode('login');
+    return;
+  }
+
+  try {
+    await user.sendEmailVerification();
+    alert('✓ Link verifikasi baru telah dikirimkan ke: ' + user.email + '\nSilakan periksa folder Inbox atau Spam email Anda.');
+  } catch (err) {
+    console.error('Gagal mengirim ulang email verifikasi:', err);
+    alert('Gagal mengirim ulang email verifikasi: ' + err.message);
+  }
+}
+window.resendVerificationEmail = resendVerificationEmail;
+
+function completeVerifiedRegistration(account, demoData) {
+  account.isEmailVerified = true;
+
+  // Simpan ke daftar akun terdaftar
+  let accounts = getRegisteredAccounts();
+  const existingIdx = accounts.findIndex(a => a.email === account.email || a.phone === account.phone);
+  if (existingIdx !== -1) {
+    accounts[existingIdx] = account;
+  } else {
+    accounts.push(account);
+  }
+  localStorage.setItem('temanusaha_registered_accounts', JSON.stringify(accounts));
+  localStorage.setItem('temanusaha_active_user', JSON.stringify(account));
+
+  state.currentUser = account;
+  state.storeProfile = {
+    name: account.storeName,
+    type: account.businessType,
+    phone: account.phone,
+    address: 'Alamat Toko Belum Diatur',
+    logo: account.logo,
+    email: account.email
+  };
+
+  if (demoData) {
+    state.products = demoData.products || [];
+    state.customers = demoData.customers || [];
+    state.transactions = demoData.transactions || [];
+    if (demoData.initialCash) state.initialCash = demoData.initialCash;
+  }
+
+  state.subscription = {
+    plan: 'trial',
+    planName: 'Masa Uji Coba Gratis (30 Hari)',
+    status: 'active',
+    startDate: new Date().toISOString(),
+    expiresAt: account.expiresAt
+  };
+
+  saveState();
+  
+  try {
+    const newUrl = window.location.origin + window.location.pathname + '?toko=' + account.slug;
+    window.history.pushState({ toko: account.slug }, '', newUrl);
+  } catch(e) {}
+
+  removeLandingPageAndRestoreApp();
+  renderAll();
+
+  setTimeout(() => showStoreURLNotification(account.slug), 500);
+
+  alert('🎉 Selamat! Email berhasil diverifikasi.\n\nToko "' + account.storeName + '" aktif dengan masa Uji Coba Gratis 30 Hari!');
 }
 
 async function handleRegisterSubmit(event) {
@@ -3986,50 +4124,44 @@ async function handleRegisterSubmit(event) {
     createdAt: new Date().toISOString()
   };
 
-  accounts.push(newAccount);
-  localStorage.setItem('temanusaha_registered_accounts', JSON.stringify(accounts));
-  localStorage.setItem('temanusaha_active_user', JSON.stringify(newAccount));
+  // ================= INTEGRASI FIREBASE AUTH DENGAN EMAIL VERIFICATION =================
+  if (typeof firebase !== 'undefined' && firebase.auth) {
+    try {
+      // 1. Daftarkan akun baru ke Firebase Authentication
+      const userCredential = await firebase.auth().createUserWithEmailAndPassword(email, pass);
+      
+      // 2. Kirim link verifikasi otomatis ke alamat email pengguna
+      await userCredential.user.sendEmailVerification();
+      
+      newAccount.isEmailVerified = false;
+      newAccount.firebaseUid = userCredential.user.uid;
 
-  state.currentUser = newAccount;
-  state.storeProfile = {
-    name: storeName,
-    type: businessType,
-    phone: phone,
-    address: 'Alamat Toko Belum Diatur',
-    logo: chosenLogo,
-    email: email
-  };
+      // 3. Tampilkan layar verifikasi email (toko belum dibuka sebelum link diklik)
+      showEmailVerificationScreen(email, newAccount, demoData);
+      return;
+    } catch (fbErr) {
+      console.warn('Firebase Auth Registration failed or offline:', fbErr);
+      if (fbErr.code === 'auth/email-already-in-use') {
+        alert('Alamat email ini sudah terdaftar di Firebase! Silakan masuk ke akun Anda.');
+        switchAuthMode('login');
+        return;
+      } else if (fbErr.code === 'auth/invalid-email') {
+        alert('Format alamat email tidak valid! Mohon gunakan email riil Anda.');
+        return;
+      } else if (fbErr.code === 'auth/weak-password') {
+        alert('Password terlalu lemah! Gunakan kombinasi huruf dan angka minimal 6 karakter.');
+        return;
+      }
+      // Jika jaringan offline/fallback lokal
+      alert('Perhatian: Gagal mengirim email verifikasi otomatis (' + fbErr.message + '). Melanjutkan pendaftaran mode offline.');
+      newAccount.isEmailVerified = true;
+    }
+  } else {
+    newAccount.isEmailVerified = true;
+  }
 
-  // Muat data inventaris, kas, dan transaksi contoh sesuai jenis usaha yang dipilih
-  state.products = demoData.products || [];
-  state.customers = demoData.customers || [];
-  state.transactions = demoData.transactions || [];
-  if (demoData.initialCash) state.initialCash = demoData.initialCash;
-
-  state.subscription = {
-    plan: 'trial',
-    planName: 'Masa Uji Coba Gratis (30 Hari)',
-    status: 'active',
-    startDate: new Date().toISOString(),
-    expiresAt: trialExpires
-  };
-
-  saveState();
-  
-  // Update URL browser secara otomatis ke link toko baru (?toko=slug)
-  try {
-    const newUrl = window.location.origin + window.location.pathname + '?toko=' + slug;
-    window.history.pushState({ toko: slug }, '', newUrl);
-  } catch(e) {}
-
-  // Buka aplikasi kasir toko langsung
-  removeLandingPageAndRestoreApp();
-  renderAll();
-
-  // Tampilkan notifikasi link toko agar mudah disalin
-  setTimeout(() => showStoreURLNotification(slug), 500);
-
-  alert(`🎉 Selamat! Toko "${storeName}" berhasil didaftarkan.\n\nLink Toko Anda:\nhttps://andhyz16.github.io/temanusaha/?toko=${slug}\n\nContoh produk (${businessType}) telah disiapkan otomatis. Anda mendapatkan GRATIS 1 BULAN (30 Hari) masa sewa aplikasi TemanUsaha dengan akses semua fitur kasir dan asisten cerdas.`);
+  // Fallback jika offline
+  completeVerifiedRegistration(newAccount, demoData);
 }
 
 // ==================== SLUG & URL ROUTING ====================
@@ -4061,7 +4193,7 @@ function getTokoSlugFromURL() {
  * Menampilkan notifikasi URL toko setelah registrasi berhasil.
  */
 function showStoreURLNotification(slug) {
-  const baseUrl = 'https://andhyz16.github.io/temanusaha';
+  const baseUrl = window.location.hostname.endsWith('github.io') ? 'https://andhyz16.github.io/temanusaha' : window.location.origin;
   const storeUrl = `${baseUrl}/?toko=${slug}`;
   
   const notif = document.createElement('div');
@@ -4200,7 +4332,7 @@ function isSuperAdmin(user) {
     user.phone === '+6282299777924';
 }
 
-function handleLoginSubmit(event) {
+async function handleLoginSubmit(event) {
   if (event) event.preventDefault();
 
   const identifier = document.getElementById('login-identifier').value.trim().toLowerCase();
@@ -4217,6 +4349,27 @@ function handleLoginSubmit(event) {
     (a.email.toLowerCase() === identifier || a.phone.toLowerCase() === identifier || a.phone.replace(/^0/, '+62') === identifier) &&
     (a.password === pass || (isSuperAdminUser && pass === 'admin123'))
   );
+
+  // Cek apakah email user sudah diverifikasi (kecuali Super Admin)
+  if (matched && !isSuperAdminUser && matched.isEmailVerified === false) {
+    // Periksa status verifikasi Firebase terbaru jika ada
+    if (typeof firebase !== 'undefined' && firebase.auth) {
+      try {
+        const cred = await firebase.auth().signInWithEmailAndPassword(matched.email, pass);
+        if (!cred.user.emailVerified) {
+          showEmailVerificationScreen(matched.email, matched, null);
+          alert('Akun Anda belum aktif! Silakan verifikasi email Anda terlebih dahulu.');
+          return;
+        } else {
+          matched.isEmailVerified = true;
+          localStorage.setItem('temanusaha_registered_accounts', JSON.stringify(accounts));
+        }
+      } catch (err) {
+        showEmailVerificationScreen(matched.email, matched, null);
+        return;
+      }
+    }
+  }
 
   if (matched || (isSuperAdminUser && (pass === 'admin123' || pass.length >= 6))) {
     const userToSave = matched || {
