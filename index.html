@@ -1738,15 +1738,15 @@
             TU
           </div>
           <div>
-            <h3 class="font-extrabold text-slate-900 text-lg leading-tight">Akun Toko TemanUsaha</h3>
-            <p class="text-xs text-slate-500">1 Akun untuk 1 Toko • Data aman tersinkron di Cloud</p>
+            <h3 id="auth-modal-title" class="font-extrabold text-slate-900 text-lg leading-tight">Akun Toko TemanUsaha</h3>
+            <p id="auth-modal-subtitle" class="text-xs text-slate-500">1 Akun untuk 1 Toko • Data aman tersinkron di Cloud</p>
           </div>
         </div>
-        <button onclick="closeAuthModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold">&times;</button>
+        <button id="auth-modal-close-btn" onclick="closeAuthModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold">&times;</button>
       </div>
 
       <!-- Auth Mode Switcher Tabs -->
-      <div class="grid grid-cols-2 p-1 bg-slate-100 rounded-xl text-xs font-bold">
+      <div id="auth-mode-tabs" class="grid grid-cols-2 p-1 bg-slate-100 rounded-xl text-xs font-bold">
         <button type="button" onclick="switchAuthMode('register')" id="auth-tab-reg" class="py-2.5 rounded-lg bg-white text-emerald-800 shadow-sm transition-all flex items-center justify-center space-x-1.5">
           <span>✨</span>
           <span>Daftar Toko Baru</span>
@@ -1870,7 +1870,7 @@
           <span>Masuk ke Toko Saya</span>
         </button>
 
-        <div class="text-center pt-2">
+        <div id="auth-demo-btn-wrap" class="text-center pt-2">
           <button type="button" onclick="closeAuthModal()" class="text-xs text-slate-500 hover:text-emerald-700 underline font-medium">
             Atau gunakan mode demo terlebih dahulu
           </button>
@@ -2073,6 +2073,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
   <script src="./src/firebase.js"></script>
   <!-- Embedded Application Logic -->
-  <script src="./src/app.js?v=15.0"></script>
+  <script src="./src/app.js?v=16.0"></script>
 </body>
 </html>

@@ -1,5 +1,8 @@
 // TemanUsaha - Logika Aplikasi & Asisten UMKM Indonesia
 
+// MODE MANDIRI: Jika true, sembunyikan Landing Page promosi & tutup pendaftaran umum (hanya login internal)
+const STANDALONE_PRIVATE_MODE = true;
+
 // ==================== KONFIGURASI ASISTEN AI (GEMINI & SMART ENGINE) ====================
 
 const DEFAULT_GEMINI_KEY = 'AQ.Ab8RN6KeEVS6Pd_x0h-pZau8bPAZyItMGgCyVKDiqqScTZM49w';
@@ -1364,6 +1367,18 @@ function showPublicLandingPage() {
   const oldLanding = document.getElementById('public-landing-page');
   if (oldLanding) oldLanding.remove();
 
+  // MODE MANDIRI: Tampilkan latar belakang bersih & langsung buka kotak Login Pribadi (tanpa promosi & tanpa form daftar)
+  if (STANDALONE_PRIVATE_MODE) {
+    const privateBackdrop = document.createElement('div');
+    privateBackdrop.id = 'public-landing-page';
+    privateBackdrop.style.cssText = 'position:fixed;inset:0;z-index:8000;background:linear-gradient(135deg,#0f172a 0%,#064e3b 60%,#065f46 100%);';
+    document.body.prepend(privateBackdrop);
+    document.title = 'Login Kasir & Pembukuan - TemanUsaha';
+    openAuthModal();
+    switchAuthMode('login');
+    return;
+  }
+
   const landing = document.createElement('div');
   landing.id = 'public-landing-page';
   landing.style.cssText = 'position:fixed;inset:0;z-index:8000;overflow-y:auto;background:#0f172a;';
@@ -1690,15 +1705,20 @@ function initApp() {
             status: 'active',
             expiresAt: '2099-12-31T23:59:59.000Z'
           };
-          state.storeProfile = {
-            name: 'Pusat TemanUsaha',
-            type: 'Super Admin System',
-            ownerName: 'Andi Zulkifli',
-            phone: '082299777924',
-            email: 'andizulkifli28@gmail.com',
-            logo: '👑',
-            address: 'Makassar'
-          };
+          const hasCustomProfileName = state.storeProfile && state.storeProfile.name &&
+            state.storeProfile.name !== 'Pusat TemanUsaha' &&
+            state.storeProfile.name !== 'Toko Berkah Mandiri';
+          if (!hasCustomProfileName) {
+            state.storeProfile = {
+              name: STANDALONE_PRIVATE_MODE ? 'Toko Humaira' : 'Pusat TemanUsaha',
+              type: STANDALONE_PRIVATE_MODE ? 'Toko Pakaian & Fashion' : 'Super Admin System',
+              ownerName: 'Andi Zulkifli',
+              phone: '082299777924',
+              email: 'andizulkifli28@gmail.com',
+              logo: STANDALONE_PRIVATE_MODE ? '🛍️' : '👑',
+              address: 'Makassar'
+            };
+          }
         } else if (parsedUser.storeName) {
           loadStoreData(parsedUser);
         }
@@ -3764,16 +3784,33 @@ function openAuthModal() {
   modal.style.zIndex = '99999';
   modal.style.pointerEvents = 'auto';
   
-  const closeBtn = modal.querySelector('button[onclick="closeAuthModal()"]');
-  if (closeBtn) {
-    // Tombol silang selalu tampil agar calon user bisa kembali melihat halaman landing beranda
-    closeBtn.style.display = 'flex';
+  const closeBtn = document.getElementById('auth-modal-close-btn') || modal.querySelector('button[onclick="closeAuthModal()"]');
+  const modeTabs = document.getElementById('auth-mode-tabs');
+  const demoWrap = document.getElementById('auth-demo-btn-wrap');
+  const modalTitle = document.getElementById('auth-modal-title');
+  const modalSub = document.getElementById('auth-modal-subtitle');
+
+  if (STANDALONE_PRIVATE_MODE) {
+    if (closeBtn) closeBtn.style.display = 'none';
+    if (modeTabs) modeTabs.classList.add('hidden');
+    if (demoWrap) demoWrap.classList.add('hidden');
+    if (modalTitle) modalTitle.innerText = 'Login Kasir & Pembukuan';
+    if (modalSub) modalSub.innerText = 'Akses Khusus Internal Toko • Data Tersinkron Aman';
+  } else {
+    if (closeBtn) closeBtn.style.display = 'flex';
+    if (modeTabs) modeTabs.classList.remove('hidden');
+    if (demoWrap) demoWrap.classList.remove('hidden');
+    if (modalTitle) modalTitle.innerText = 'Akun Toko TemanUsaha';
+    if (modalSub) modalSub.innerText = '1 Akun untuk 1 Toko • Data aman tersinkron di Cloud';
   }
 
   if (typeof closeSideMenu === 'function') closeSideMenu();
 }
 
 function closeAuthModal() {
+  if (STANDALONE_PRIVATE_MODE && !state.currentUser) {
+    return;
+  }
   const modal = document.getElementById('auth-portal-modal');
   if (!modal) return;
   modal.classList.add('hidden');
@@ -3830,6 +3867,14 @@ function removeLandingPageAndRestoreApp() {
  */
 function syncStoreUrl(store) {
   if (!store) return;
+  if (STANDALONE_PRIVATE_MODE) {
+    try {
+      if (window.location.search) {
+        window.history.replaceState({}, '', window.location.origin + window.location.pathname);
+      }
+    } catch (e) {}
+    return;
+  }
   try {
     const isAdm = isSuperAdmin(store);
     const slug = isAdm ? 'admin' : (store.slug || (store.storeName ? store.storeName.toLowerCase().replace(/[^a-z0-9]/g, '') : ''));
@@ -3845,6 +3890,9 @@ function syncStoreUrl(store) {
 window.syncStoreUrl = syncStoreUrl;
 
 function switchAuthMode(mode) {
+  if (STANDALONE_PRIVATE_MODE && mode === 'register') {
+    mode = 'login';
+  }
   const regTab = document.getElementById('auth-tab-reg');
   const loginTab = document.getElementById('auth-tab-login');
   const regForm = document.getElementById('form-register-store');
@@ -4030,6 +4078,11 @@ function completeVerifiedRegistration(account, demoData) {
 
 async function handleRegisterSubmit(event) {
   if (event) event.preventDefault();
+  if (STANDALONE_PRIVATE_MODE) {
+    alert('Pendaftaran akun umum sedang dinonaktifkan (Mode Internal Toko).');
+    switchAuthMode('login');
+    return;
+  }
 
   const storeName = document.getElementById('reg-store-name').value.trim();
   const businessType = document.getElementById('reg-business-type').value;
@@ -4398,15 +4451,20 @@ async function handleLoginSubmit(event) {
         status: 'active',
         expiresAt: '2099-12-31T23:59:59.000Z'
       };
-      state.storeProfile = {
-        name: 'Pusat TemanUsaha',
-        type: 'Super Admin System',
-        ownerName: 'Andi Zulkifli',
-        phone: '082299777924',
-        email: 'andizulkifli28@gmail.com',
-        logo: '👑',
-        address: 'Makassar'
-      };
+      const hasCustomProfileName = state.storeProfile && state.storeProfile.name &&
+        state.storeProfile.name !== 'Pusat TemanUsaha' &&
+        state.storeProfile.name !== 'Toko Berkah Mandiri';
+      if (!hasCustomProfileName) {
+        state.storeProfile = {
+          name: STANDALONE_PRIVATE_MODE ? 'Toko Humaira' : 'Pusat TemanUsaha',
+          type: STANDALONE_PRIVATE_MODE ? 'Toko Pakaian & Fashion' : 'Super Admin System',
+          ownerName: 'Andi Zulkifli',
+          phone: '082299777924',
+          email: 'andizulkifli28@gmail.com',
+          logo: STANDALONE_PRIVATE_MODE ? '🛍️' : '👑',
+          address: 'Makassar'
+        };
+      }
     } else {
       loadStoreData(userToSave);
     }
