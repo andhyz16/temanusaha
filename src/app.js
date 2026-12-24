@@ -260,10 +260,17 @@ function renderIncomingTokokuOrders(orders) {
   list.innerHTML = pendingOrders.slice(0, 5).map(ord => {
     const summary = (ord.items || []).map(it => `${it.name}${it.variant ? ` (${it.variant})` : ''} x${it.qty}`).join(', ');
     const safeId = String(ord.id || '').replace(/'/g, '');
+    const slotTag = ord.deliveryMethod ? `<span class="text-[10px] bg-white/15 text-amber-200 px-2 py-0.5 rounded-full font-bold">${ord.deliveryMethod}</span>` : '';
+    const payTag = ord.paymentMethod ? `<span class="text-[10px] bg-emerald-400/20 text-emerald-100 px-2 py-0.5 rounded-full font-semibold">${ord.paymentMethod}</span>` : '';
     return `
       <div class="bg-white/10 backdrop-blur-sm border border-white/15 rounded-xl px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-        <div class="min-w-0">
-          <div class="font-bold text-white truncate">${ord.customerName || 'Pelanggan WA'} <span class="text-[10px] font-normal text-emerald-200">• ${ord.date || ''}</span></div>
+        <div class="min-w-0 space-y-0.5">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="font-bold text-white truncate">${ord.customerName || 'Pelanggan WA'}</span>
+            ${slotTag}
+            ${payTag}
+            <span class="text-[10px] font-normal text-emerald-200">• ${ord.date || ''}</span>
+          </div>
           <div class="text-[11px] text-emerald-100/90 truncate">${summary} — <strong class="text-amber-300">${formatRupiah(ord.total || 0)}</strong></div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
@@ -420,6 +427,12 @@ async function syncProductsToTokokuCatalog(showFeedback = false) {
         price: Number(p.sellPrice) || 0,
         stock: Math.max(0, Number(p.stock) || 0),
         category: p.category || (match ? match.category : '') || '',
+        isBestSeller: p.isBestSeller !== undefined ? !!p.isBestSeller : !!(match && match.isBestSeller),
+        isBundle: p.isBundle !== undefined ? !!p.isBundle : !!(match && match.isBundle),
+        wholesaleMin: p.wholesaleMin || (match && match.wholesaleMin) || 0,
+        wholesalePrice: p.wholesalePrice || (match && match.wholesalePrice) || 0,
+        weight: p.weight || (match && match.weight) || 0,
+        variants: p.variants || (match && match.variants) || '',
         image: resolvedImage,
         desc: resolvedDesc
       };
@@ -434,7 +447,7 @@ async function syncProductsToTokokuCatalog(showFeedback = false) {
       ...(remoteStore || {}),
       name: (profile.name && profile.name !== 'Pusat TemanUsaha' && profile.name !== 'Toko Berkah Mandiri')
         ? profile.name
-        : ((remoteStore && remoteStore.name) || 'Toko Humaira'),
+        : ((remoteStore && remoteStore.name) || 'Ahaku Sembako'),
       phone: storePhone,
       location: (profile.address && profile.address !== 'Alamat Toko Belum Diatur' && profile.address !== 'Pasar Induk Blok A No. 12')
         ? profile.address
@@ -443,10 +456,15 @@ async function syncProductsToTokokuCatalog(showFeedback = false) {
       pin: (remoteStore && remoteStore.pin) || '@Adiba05',
       exp: expYmd,
       sig: generateTokokuSignature(storePhone, expYmd),
-      payments: (remoteStore && remoteStore.payments) || ['QRIS', 'Transfer Bank', 'Tunai / COD'],
-      nicheKey: (remoteStore && remoteStore.nicheKey) || 'fashion',
+      payments: (remoteStore && remoteStore.payments) || ['COD', 'QRIS', 'Transfer Bank'],
+      freeOngkirMin: (remoteStore && remoteStore.freeOngkirMin !== undefined) ? remoteStore.freeOngkirMin : 75000,
+      localDeliveryFee: (remoteStore && remoteStore.localDeliveryFee !== undefined) ? remoteStore.localDeliveryFee : 5000,
+      morningSlot: (remoteStore && remoteStore.morningSlot) || '08.00 - 11.00',
+      afternoonSlot: (remoteStore && remoteStore.afternoonSlot) || '16.00 - 18.00',
+      announcement: (remoteStore && remoteStore.announcement) || '🛵 Pesan Sembako dari Rumah! Antar Kloter Pagi (08.00) & Sore (16.00) • GRATIS ANTAR Min. Belanja Rp 75.000 • Bisa Bayar COD!',
+      nicheKey: (remoteStore && remoteStore.nicheKey) || 'sembako',
       nicheInfo: (remoteStore && remoteStore.nicheInfo) || {
-        theme: { bannerGrad: 'from-emerald-800 to-teal-900', avatar: '🛍️' }
+        theme: { bannerGrad: 'from-emerald-800 to-teal-900', avatar: '🛒' }
       },
       products: mergedProducts,
       updatedAt: Date.now()
@@ -610,6 +628,206 @@ async function initTokokuCatalogBridge() {
   }
 }
 
+const SEMBAKO_ONLINE_POS_STARTER = [
+  {
+    id: 'sembako_pkt_1',
+    name: 'Paket Sembako Hemat Keluarga (Beras 5kg + Minyak 1L + Gula 1kg)',
+    category: 'Paket Hemat',
+    costPrice: 97500,
+    sellPrice: 105000,
+    stock: 15,
+    minStock: 5,
+    dailySalesAvg: 3,
+    unit: 'paket',
+    weight: 7000,
+    isBestSeller: true,
+    isBundle: true,
+    image: '',
+    desc: 'Paket komplit kebutuhan pokok dapur: Beras Pulen 5 Kg + Minyak Goreng Pouch 1 Liter + Gula Pasir 1 Kg. Otomatis GRATIS ANTAR ke rumah!'
+  },
+  {
+    id: 'sembako_pkt_2',
+    name: 'Paket Dapur Siap Masak (Minyak 2L + Telur 1kg + Terigu 1kg + Kecap)',
+    category: 'Paket Hemat',
+    costPrice: 76500,
+    sellPrice: 84000,
+    stock: 15,
+    minStock: 5,
+    dailySalesAvg: 3,
+    unit: 'paket',
+    weight: 4500,
+    isBestSeller: true,
+    isBundle: true,
+    image: '',
+    desc: 'Isi paket: Minyak Goreng 2 Liter + Telur Ayam Segar 1 Kg (~16 btr) + Tepung Terigu 1 Kg + Kecap Manis Pouch. Otomatis GRATIS ANTAR!'
+  },
+  {
+    id: 'sembako_pkt_3',
+    name: 'Paket Stok Harian (Mie Goreng 10 bks + Telur 1/2 kg + Kopi 1 Renceng)',
+    category: 'Paket Hemat',
+    costPrice: 53000,
+    sellPrice: 59000,
+    stock: 20,
+    minStock: 5,
+    dailySalesAvg: 2,
+    unit: 'paket',
+    weight: 1800,
+    isBundle: true,
+    image: '',
+    desc: 'Praktis untuk stok di rumah: 10 bungkus Mie Instan Goreng + Telur Ayam 1/2 Kg + Kopi Sachet 1 Renceng (10 sch).'
+  },
+  {
+    id: 'sembako_1',
+    name: 'Beras Pulen Pilihan 5 Kg (Karung Kemasan)',
+    category: 'Beras & Minyak',
+    costPrice: 67500,
+    sellPrice: 73000,
+    wholesaleMin: 2,
+    wholesalePrice: 71500,
+    stock: 25,
+    minStock: 8,
+    dailySalesAvg: 4,
+    unit: 'karung',
+    weight: 5000,
+    isBestSeller: true,
+    image: '',
+    desc: 'Beras putih bersih, pulen, tidak berbau dan bebas kutu. Beli minimal 2 karung otomatis dapat harga grosir!'
+  },
+  {
+    id: 'sembako_2',
+    name: 'Minyak Goreng Sawit Pouch 2 Liter',
+    category: 'Beras & Minyak',
+    costPrice: 32000,
+    sellPrice: 35500,
+    wholesaleMin: 3,
+    wholesalePrice: 34500,
+    stock: 30,
+    minStock: 10,
+    dailySalesAvg: 4,
+    unit: 'pouch',
+    weight: 2000,
+    isBestSeller: true,
+    image: '',
+    desc: 'Minyak goreng jernih kemasan pouch 2 liter bermerek resmi, hemat untuk masak harian keluarga.'
+  },
+  {
+    id: 'sembako_3',
+    name: 'Minyak Goreng Sawit Pouch 1 Liter',
+    category: 'Beras & Minyak',
+    costPrice: 16500,
+    sellPrice: 18500,
+    stock: 30,
+    minStock: 10,
+    dailySalesAvg: 3,
+    unit: 'pouch',
+    weight: 1000,
+    image: '',
+    desc: 'Kemasan praktis pouch 1 liter minyak goreng jernih berkualitas.'
+  },
+  {
+    id: 'sembako_4',
+    name: 'Telur Ayam Ras Segar 1 Rak (Isi 30 Butir)',
+    category: 'Telur & Gula',
+    costPrice: 49000,
+    sellPrice: 54000,
+    stock: 20,
+    minStock: 6,
+    dailySalesAvg: 3,
+    unit: 'rak',
+    weight: 1900,
+    isBestSeller: true,
+    image: '',
+    desc: 'Telur ayam segar pilihan langsung dari peternak, cangkang bersih dan utuh diantar hati-hati sampai rumah.'
+  },
+  {
+    id: 'sembako_5',
+    name: 'Telur Ayam Ras Segar 1 Kg (~16 Butir)',
+    category: 'Telur & Gula',
+    costPrice: 26500,
+    sellPrice: 29500,
+    stock: 25,
+    minStock: 8,
+    dailySalesAvg: 5,
+    unit: 'kg',
+    weight: 1000,
+    image: '',
+    desc: 'Telur ayam segar timbangan pas 1 kilogram, dikemas aman anti pecah.'
+  },
+  {
+    id: 'sembako_6',
+    name: 'Gula Pasir Kristal Putih 1 Kg',
+    category: 'Telur & Gula',
+    costPrice: 16200,
+    sellPrice: 18000,
+    stock: 35,
+    minStock: 10,
+    dailySalesAvg: 4,
+    unit: 'bungkus',
+    weight: 1000,
+    image: '',
+    desc: 'Gula pasir putih bersih dan manis alami kemasan 1 kg.'
+  },
+  {
+    id: 'sembako_7',
+    name: 'Mie Instan Goreng (1 Dus Isi 40 Bungkus)',
+    category: 'Mie & Dapur',
+    costPrice: 109000,
+    sellPrice: 118000,
+    stock: 12,
+    minStock: 4,
+    dailySalesAvg: 1.5,
+    unit: 'dus',
+    weight: 3400,
+    variants: 'Mie Goreng, Mie Kuah Soto, Mie Ayam Bawang',
+    image: '',
+    desc: 'Stok hemat 1 dus utuh isi 40 bungkus. Otomatis memenuhi syarat Gratis Antar ke rumah!'
+  },
+  {
+    id: 'sembako_8',
+    name: 'Tepung Terigu Segitiga Biru 1 Kg',
+    category: 'Mie & Dapur',
+    costPrice: 11500,
+    sellPrice: 13500,
+    stock: 25,
+    minStock: 8,
+    dailySalesAvg: 2,
+    unit: 'bungkus',
+    weight: 1000,
+    image: '',
+    desc: 'Tepung terigu serbaguna kemasan pabrik 1 kg untuk gorengan & kue.'
+  },
+  {
+    id: 'sembako_9',
+    name: 'Sabun Cuci Piring Jeruk Nipis Pouch 680ml',
+    category: 'Kebutuhan Rumah',
+    costPrice: 10500,
+    sellPrice: 13000,
+    stock: 25,
+    minStock: 6,
+    dailySalesAvg: 2,
+    unit: 'pouch',
+    weight: 700,
+    image: '',
+    desc: 'Ampuh angkat lemak dapur, hemat dan wangi segar jeruk nipis.'
+  }
+];
+
+async function loadSembakoStarterPackInPos() {
+  if (!confirm('Muat Paket Awal Sembako Online (12 produk sembako + 3 Paket Hemat Dapur lengkap dengan Harga Modal/HPP) dan langsung kirim ke Katalog Pembeli?\n\nAnda bebas mengubah harga, stok, dan foto setiap produk setelah dimuat.')) {
+    return;
+  }
+  state.products = JSON.parse(JSON.stringify(SEMBAKO_ONLINE_POS_STARTER));
+  if (!state.storeProfile) state.storeProfile = {};
+  state.storeProfile.type = 'Sembako & Kebutuhan Harian';
+  if (!state.storeProfile.logo || (!state.storeProfile.logo.startsWith('data:') && !state.storeProfile.logo.startsWith('http'))) {
+    state.storeProfile.logo = '🛒';
+  }
+  saveState({ syncCatalog: false });
+  renderAll();
+  await syncProductsToTokokuCatalog(true);
+}
+
+window.loadSembakoStarterPackInPos = loadSembakoStarterPackInPos;
 window.handleCatalogProductImageUpload = handleCatalogProductImageUpload;
 window.handleCatalogProductImageUrl = handleCatalogProductImageUrl;
 window.clearCatalogProductImage = clearCatalogProductImage;
