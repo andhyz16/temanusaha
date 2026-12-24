@@ -20,13 +20,27 @@ function makeTokokuSlug(name) {
     .replace(/(^-|-$)/g, '') || 'toko-humaira';
 }
 
+function isPlaceholderPosStoreName(name) {
+  const clean = String(name || '').trim().toLowerCase();
+  return !clean ||
+    clean === 'pusat temanusaha' ||
+    clean === 'toko temanusaha' ||
+    clean === 'toko berkah mandiri' ||
+    clean === 'toko berkah barokah';
+}
+
 function updateCatalogLinkUI(slug) {
   if (!slug || slug === '__main__') return;
   TOKOKU_LINKED_SLUG = slug;
+  const fullUrl = `https://tokoku.andhyz.my.id/${slug}`;
   const linkEl = document.getElementById('catalog-open-link');
-  if (linkEl) linkEl.href = `https://tokoku.andhyz.my.id/${slug}`;
+  if (linkEl) linkEl.href = fullUrl;
+  const pillLinkEl = document.getElementById('catalog-url-pill');
+  if (pillLinkEl) pillLinkEl.href = fullUrl;
+  const pillTextEl = document.getElementById('catalog-url-pill-text');
+  if (pillTextEl) pillTextEl.innerText = `tokoku.andhyz.my.id/${slug}`;
   const headEl = document.getElementById('catalog-sync-heading');
-  if (headEl) headEl.innerText = `Sinkronisasi Katalog Pembeli (tokoku.andhyz.my.id/${slug})`;
+  if (headEl) headEl.innerText = 'Sinkronisasi Katalog Pembeli';
 }
 
 let pendingNewProductImage = '';
@@ -185,14 +199,25 @@ async function fetchRemoteTokokuStore() {
     err.status = 401;
     throw err;
   }
+
+  // Jika __main__ sempat tertimpa nama placeholder 'Toko TemanUsaha', pulihkan nama toko asli dari slug aktif (misal ahaku-store)
   if (mainRes.data && mainRes.data.name) {
+    if (isPlaceholderPosStoreName(mainRes.data.name)) {
+      const ahakuRes = await fetchSingleSlugFromDualCloud('ahaku-store');
+      if (ahakuRes.data && ahakuRes.data.name && !isPlaceholderPosStoreName(ahakuRes.data.name)) {
+        mainRes.data.name = ahakuRes.data.name;
+        if (ahakuRes.data.customCategories && !mainRes.data.customCategories) {
+          mainRes.data.customCategories = ahakuRes.data.customCategories;
+        }
+      }
+    }
     updateCatalogLinkUI(makeTokokuSlug(mainRes.data.name));
     return mainRes.data;
   }
 
-  const profileSlug = (state.storeProfile && state.storeProfile.name && state.storeProfile.name !== 'Pusat TemanUsaha')
+  const profileSlug = (state.storeProfile && !isPlaceholderPosStoreName(state.storeProfile.name))
     ? makeTokokuSlug(state.storeProfile.name)
-    : TOKOKU_LINKED_SLUG;
+    : 'ahaku-store';
   const slugRes = await fetchSingleSlugFromDualCloud(profileSlug);
   if (slugRes.data && slugRes.data.name) {
     updateCatalogLinkUI(makeTokokuSlug(slugRes.data.name));
@@ -443,11 +468,17 @@ async function syncProductsToTokokuCatalog(showFeedback = false) {
     const expYmd = (remoteStore && remoteStore.exp) || '20991231';
     const isImageLogo = profile.logo && (profile.logo.startsWith('data:image') || profile.logo.startsWith('http'));
 
+    const resolvedStoreName = !isPlaceholderPosStoreName(profile.name)
+      ? profile.name
+      : ((remoteStore && !isPlaceholderPosStoreName(remoteStore.name)) ? remoteStore.name : 'Ahaku Store');
+
+    if (isPlaceholderPosStoreName(profile.name) && state.storeProfile) {
+      state.storeProfile.name = resolvedStoreName;
+    }
+
     const updatedStorePayload = {
       ...(remoteStore || {}),
-      name: (profile.name && profile.name !== 'Pusat TemanUsaha' && profile.name !== 'Toko Berkah Mandiri')
-        ? profile.name
-        : ((remoteStore && remoteStore.name) || 'Ahaku Sembako'),
+      name: resolvedStoreName,
       phone: storePhone,
       location: (profile.address && profile.address !== 'Alamat Toko Belum Diatur' && profile.address !== 'Pasar Induk Blok A No. 12')
         ? profile.address
@@ -488,9 +519,9 @@ async function syncProductsToTokokuCatalog(showFeedback = false) {
       renderIncomingTokokuOrders(remoteStore.orders);
     }
 
-    setCatalogSyncBadge('ok', `🟢 Tersambung (${mergedProducts.length} Produk di /${writeResult.slug})`);
+    setCatalogSyncBadge('ok', `🟢 Tersambung (${mergedProducts.length} Produk Aktif)`);
     if (showFeedback) {
-      renderInventory();
+      renderAll();
       alert(`✅ Berhasil! ${mergedProducts.length} produk, harga jual, foto, dan sisa stok dari Kasir sudah tampil live di:\nhttps://tokoku.andhyz.my.id/${writeResult.slug}`);
     }
     return true;
@@ -563,7 +594,10 @@ async function pullFromTokokuCatalog(showFeedback = false) {
     });
 
     state.products = importedProducts;
-    if (remoteStore.name && (!state.storeProfile || state.storeProfile.name === 'Pusat TemanUsaha' || state.storeProfile.name === 'Toko Berkah Mandiri')) {
+    if (Array.isArray(remoteStore.customCategories) && remoteStore.customCategories.length > 0) {
+      state.customCategories = [...remoteStore.customCategories];
+    }
+    if (remoteStore.name && !isPlaceholderPosStoreName(remoteStore.name) && (!state.storeProfile || isPlaceholderPosStoreName(state.storeProfile.name))) {
       state.storeProfile = {
         ...state.storeProfile,
         name: remoteStore.name,
@@ -3155,15 +3189,15 @@ function renderCashierProducts() {
     return `
       <div onclick="addToCart('${p.id}')" class="p-3 rounded-xl border border-slate-200 hover:border-emerald-500 hover:shadow-md transition-all cursor-pointer bg-slate-50 hover:bg-emerald-50/30 flex flex-col justify-between select-none">
         <div>
-          <div class="flex items-center justify-between mb-1">
-            <span class="text-[10px] font-semibold text-slate-500 bg-white px-1.5 py-0.5 rounded border border-slate-200">${p.category}</span>
-            <span class="text-[10px] font-bold ${isLow ? 'text-amber-600 bg-amber-100' : 'text-slate-600 bg-slate-200'} px-1.5 py-0.5 rounded-full">Sisa ${p.stock}</span>
+          <div class="flex items-center justify-between gap-1.5 mb-1.5">
+            <span class="text-[10px] font-semibold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200 truncate">${p.category || 'Sembako'}</span>
+            <span class="text-[10px] font-bold ${isLow ? 'text-amber-700 bg-amber-100' : 'text-slate-600 bg-slate-200/80'} px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">Sisa ${p.stock}</span>
           </div>
-          <h4 class="font-bold text-xs text-slate-900 line-clamp-2">${p.name}</h4>
+          <h4 class="font-bold text-xs text-slate-900 leading-snug line-clamp-2 min-h-[2rem]">${p.name}</h4>
         </div>
-        <div class="mt-2 pt-2 border-t border-slate-200/60 flex items-center justify-between">
-          <span class="text-xs font-extrabold text-emerald-700">${formatRupiah(p.sellPrice)}</span>
-          <span class="text-[10px] text-emerald-600 bg-emerald-100 font-bold px-1.5 py-0.5 rounded">+ Tambah</span>
+        <div class="mt-2.5 pt-2 border-t border-slate-200/60 flex items-center justify-between gap-1.5">
+          <span class="text-xs font-extrabold text-emerald-700 whitespace-nowrap">${formatRupiah(p.sellPrice)}</span>
+          <span class="text-[10px] text-emerald-700 bg-emerald-100 font-bold px-2 py-0.5 rounded-md whitespace-nowrap shrink-0">+ Tambah</span>
         </div>
       </div>
     `;
@@ -3455,7 +3489,27 @@ function filterInventory(filter) {
   renderInventory(computeMetrics());
 }
 
+function getPosProductEmoji(p) {
+  const text = `${p.name || ''} ${p.category || ''}`.toLowerCase();
+  if (p.isBundle || text.includes('paket')) return { emoji: '🎁', cls: 'bg-amber-50 border-amber-200/80' };
+  if (text.includes('beras')) return { emoji: '🌾', cls: 'bg-emerald-50 border-emerald-200/80' };
+  if (text.includes('minyak')) return { emoji: '🫗', cls: 'bg-yellow-50 border-amber-200/80' };
+  if (text.includes('telur')) return { emoji: '🥚', cls: 'bg-orange-50 border-orange-200/80' };
+  if (text.includes('mie') || text.includes('indomie')) return { emoji: '🍜', cls: 'bg-rose-50 border-rose-200/80' };
+  if (text.includes('gula') || text.includes('tepung') || text.includes('terigu') || text.includes('garam') || text.includes('kecap') || text.includes('bumbu')) {
+    return { emoji: '🧂', cls: 'bg-sky-50 border-sky-200/80' };
+  }
+  if (text.includes('kopi') || text.includes('teh') || text.includes('susu') || text.includes('minum') || text.includes('air') || text.includes('galon')) {
+    return { emoji: '☕', cls: 'bg-amber-50/70 border-stone-200' };
+  }
+  if (text.includes('sabun') || text.includes('cuci') || text.includes('sunlight') || text.includes('deterjen') || text.includes('rumah')) {
+    return { emoji: '🧴', cls: 'bg-cyan-50 border-cyan-200/80' };
+  }
+  return { emoji: '🛍️', cls: 'bg-slate-50 border-slate-200' };
+}
+
 function renderInventory(metrics) {
+  if (!metrics) metrics = computeMetrics();
   document.getElementById('inv-total-asset-value').innerText = formatRupiah(metrics.totalInventoryAssetValue);
   document.getElementById('inv-critical-count').innerText = `${metrics.criticalItems.length} Produk`;
   document.getElementById('inv-slow-count').innerText = `${metrics.slowItems.length} Produk`;
@@ -3485,47 +3539,62 @@ function renderInventory(metrics) {
 
     let statusPill = '';
     if (isCrit) {
-      statusPill = `<span class="bg-amber-100 text-amber-900 border border-amber-300 font-bold px-2 py-0.5 rounded-full text-[10px]">⚠️ Sisa ${Math.round(daysRemaining*10)/10} hari</span>`;
+      statusPill = `<span class="inline-flex items-center whitespace-nowrap bg-amber-100 text-amber-900 border border-amber-300 font-bold px-2.5 py-0.5 rounded-full text-[10px]">⚠️ Sisa ${Math.round(daysRemaining*10)/10} hr</span>`;
     } else if (isSlow) {
-      statusPill = `<span class="bg-slate-200 text-slate-700 font-bold px-2 py-0.5 rounded-full text-[10px]">🐢 Menumpuk</span>`;
+      statusPill = `<span class="inline-flex items-center whitespace-nowrap bg-slate-200 text-slate-700 font-bold px-2.5 py-0.5 rounded-full text-[10px]">🐢 Menumpuk</span>`;
     } else {
-      statusPill = `<span class="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full text-[10px]">✅ Aman (~${Math.round(daysRemaining)} hr)</span>`;
+      statusPill = `<span class="inline-flex items-center whitespace-nowrap bg-emerald-100 text-emerald-800 font-bold px-2.5 py-0.5 rounded-full text-[10px]">✅ Aman (~${Math.round(daysRemaining)} hr)</span>`;
     }
 
     const lockedCapital = p.stock * p.costPrice;
+    const visual = getPosProductEmoji(p);
     const thumbHtml = (p.image && p.image.trim())
-      ? `<img src="${p.image}" class="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0">`
-      : `<div class="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-xs text-slate-400 shrink-0">📦</div>`;
+      ? `<img src="${p.image}" class="w-10 h-10 rounded-xl object-cover border border-slate-200 shrink-0">`
+      : `<div class="w-10 h-10 rounded-xl ${visual.cls} border flex items-center justify-center text-base shrink-0 select-none">${visual.emoji}</div>`;
+
+    // Pisahkan judul utama & rincian isi dalam kurung "(...)" agar lebih rapi dibaca
+    let mainTitle = p.name || '';
+    let subDetail = '';
+    const parenIdx = mainTitle.indexOf('(');
+    if (parenIdx > 0 && mainTitle.endsWith(')')) {
+      subDetail = mainTitle.slice(parenIdx).trim();
+      mainTitle = mainTitle.slice(0, parenIdx).trim();
+    }
 
     return `
-      <tr class="hover:bg-slate-50 transition-colors">
-        <td class="py-3 px-4">
-          <div class="flex items-center space-x-2.5">
+      <tr class="hover:bg-slate-50/80 transition-colors">
+        <td class="py-3 px-4 max-w-[290px]">
+          <div class="flex items-start space-x-3">
             ${thumbHtml}
-            <div>
-              <div class="font-bold text-slate-900 text-xs">${p.name}</div>
-              <div class="text-[10px] text-slate-400">Min. stok: ${p.minStock} ${p.unit} • Terjual ~${p.dailySalesAvg} ${p.unit}/hari</div>
+            <div class="min-w-0">
+              <div class="font-extrabold text-slate-900 text-xs leading-snug">${mainTitle}</div>
+              ${subDetail ? `<div class="text-[11px] text-slate-500 font-medium leading-snug mt-0.5">${subDetail}</div>` : ''}
+              <div class="text-[10px] text-slate-400 mt-0.5">Min. stok: ${p.minStock} ${p.unit} • Laku ~${p.dailySalesAvg} ${p.unit}/hr</div>
             </div>
           </div>
         </td>
-        <td class="py-3 px-4 text-slate-600">${p.category}</td>
-        <td class="py-3 px-4 text-right text-slate-600">${formatRupiah(p.costPrice)}</td>
-        <td class="py-3 px-4 text-right font-bold text-slate-800">${formatRupiah(p.sellPrice)}</td>
-        <td class="py-3 px-4 text-center font-extrabold text-sm ${isCrit ? 'text-amber-700' : 'text-slate-800'}">
-          ${p.stock} <span class="text-[10px] font-normal text-slate-500">${p.unit}</span>
+        <td class="py-3 px-3 whitespace-nowrap">
+          <span class="inline-block px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200/70 font-semibold text-[11px]">${p.category || 'Umum'}</span>
         </td>
-        <td class="py-3 px-4 text-center">${statusPill}</td>
-        <td class="py-3 px-4 text-right font-bold text-slate-700">${formatRupiah(lockedCapital)}</td>
-        <td class="py-3 px-4 text-center space-x-1 whitespace-nowrap">
-          <button onclick="openRestockModal('${p.id}')" title="Belanja barang / tambah stok" class="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[11px] font-bold shadow-sm">
-            + Belanja
-          </button>
-          <button onclick="openEditProductModal('${p.id}')" title="Koreksi salah input / ubah harga & stok" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold border border-slate-300">
-            ✏️ Edit
-          </button>
-          <button onclick="deleteProduct('${p.id}')" title="Hapus produk ini" class="px-1.5 py-1 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-[11px] font-bold border border-red-200">
-            🗑️
-          </button>
+        <td class="py-3 px-3 text-right text-slate-600 whitespace-nowrap font-semibold">${formatRupiah(p.costPrice)}</td>
+        <td class="py-3 px-3 text-right font-extrabold text-emerald-800 whitespace-nowrap">${formatRupiah(p.sellPrice)}</td>
+        <td class="py-3 px-3 text-center whitespace-nowrap font-extrabold text-xs ${isCrit ? 'text-amber-700' : 'text-slate-800'}">
+          ${p.stock} <span class="text-[10px] font-medium text-slate-500">${p.unit}</span>
+        </td>
+        <td class="py-3 px-3 text-center whitespace-nowrap">${statusPill}</td>
+        <td class="py-3 px-3 text-right font-bold text-slate-800 whitespace-nowrap">${formatRupiah(lockedCapital)}</td>
+        <td class="py-3 px-4 text-center whitespace-nowrap">
+          <div class="inline-flex items-center gap-1">
+            <button onclick="openRestockModal('${p.id}')" title="Belanja barang / tambah stok" class="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[11px] font-bold shadow-sm transition-colors">
+              + Belanja
+            </button>
+            <button onclick="openEditProductModal('${p.id}')" title="Koreksi salah input / ubah harga & stok" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold border border-slate-300 transition-colors">
+              ✏️ Edit
+            </button>
+            <button onclick="deleteProduct('${p.id}')" title="Hapus produk ini" class="px-2 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-[11px] font-bold border border-red-200 transition-colors">
+              🗑️
+            </button>
+          </div>
         </td>
       </tr>
     `;
@@ -3546,6 +3615,41 @@ function toggleCustomOption(selectEl, customInputId) {
 }
 window.toggleCustomOption = toggleCustomOption;
 
+function populatePosCategoryDropdown(selectId, customInputId, selectedValue = '') {
+  const selectEl = document.getElementById(selectId);
+  const customInp = document.getElementById(customInputId);
+  if (!selectEl) return;
+
+  const seen = new Set();
+  const cats = [];
+  const addCat = (raw) => {
+    const clean = String(raw || '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      cats.push(clean);
+    }
+  };
+
+  if (Array.isArray(state.customCategories)) state.customCategories.forEach(addCat);
+  (state.products || []).forEach(p => { if (p && p.category) addCat(p.category); });
+  ['Paket Hemat', 'Beras & Minyak', 'Telur & Gula', 'Mie & Dapur', 'Minuman', 'Kebutuhan Rumah', 'Sembako'].forEach(addCat);
+  if (selectedValue) addCat(selectedValue);
+
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  selectEl.innerHTML = cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('') +
+    `<option value="__custom__">➕ Lainnya (Ketik Kategori Baru)...</option>`;
+
+  const cleanSel = String(selectedValue || '').trim();
+  const matched = cats.find(c => c.toLowerCase() === cleanSel.toLowerCase());
+  selectEl.value = matched || cats[0] || 'Sembako';
+  if (customInp) {
+    customInp.classList.add('hidden');
+    customInp.value = '';
+  }
+}
+
 function openAddProductModal() {
   // Reset field
   const nameInput = document.getElementById('new-prod-name');
@@ -3559,13 +3663,7 @@ function openAddProductModal() {
   const minInput = document.getElementById('new-prod-min');
   if (minInput) minInput.value = '5';
 
-  const catSelect = document.getElementById('new-prod-cat-select');
-  if (catSelect) catSelect.selectedIndex = 0;
-  const catCustom = document.getElementById('new-prod-cat-custom');
-  if (catCustom) {
-    catCustom.classList.add('hidden');
-    catCustom.value = '';
-  }
+  populatePosCategoryDropdown('new-prod-cat-select', 'new-prod-cat-custom', '');
 
   const unitSelect = document.getElementById('new-prod-unit-select');
   if (unitSelect) unitSelect.selectedIndex = 0;
@@ -3650,29 +3748,8 @@ function openEditProductModal(productId) {
   document.getElementById('edit-prod-stock').value = prod.stock;
   document.getElementById('edit-prod-min').value = prod.minStock;
 
-  // Atur pilihan Kategori
-  const catSelect = document.getElementById('edit-prod-cat-select');
-  const catCustom = document.getElementById('edit-prod-cat-custom');
-  let catFound = false;
-  if (catSelect) {
-    for (let i = 0; i < catSelect.options.length; i++) {
-      if (catSelect.options[i].value === prod.category) {
-        catSelect.selectedIndex = i;
-        catFound = true;
-        break;
-      }
-    }
-    if (!catFound) {
-      catSelect.value = '__custom__';
-      if (catCustom) {
-        catCustom.classList.remove('hidden');
-        catCustom.value = prod.category;
-      }
-    } else if (catCustom) {
-      catCustom.classList.add('hidden');
-      catCustom.value = '';
-    }
-  }
+  // Atur pilihan Kategori (dinamis mengikuti kategori toko & katalog)
+  populatePosCategoryDropdown('edit-prod-cat-select', 'edit-prod-cat-custom', prod.category || '');
 
   // Atur pilihan Satuan
   const unitSelect = document.getElementById('edit-prod-unit-select');

@@ -300,24 +300,24 @@
           <div class="flex items-center space-x-2">
             <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight cursor-pointer" onclick="toggleSideMenu()">TemanUsaha</h1>
             <!-- Current Active Page Pill (Bisa diklik juga untuk buka menu) -->
-            <button onclick="toggleSideMenu()" id="header-active-page-pill" class="flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold border border-emerald-200 transition-colors">
+            <button onclick="toggleSideMenu()" id="header-active-page-pill" class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold border border-emerald-200 transition-colors whitespace-nowrap">
               <span id="header-active-page-title">📊 Kondisi Usaha</span>
               <span class="text-[9px] text-emerald-600">▾</span>
             </button>
           </div>
-          <p id="store-title" class="text-[11px] sm:text-xs text-slate-500 font-medium truncate max-w-[160px] sm:max-w-none">Toko Berkah Barokah • Sembako & Harian</p>
+          <p id="store-title" class="text-[11px] sm:text-xs text-slate-500 font-medium truncate max-w-[180px] sm:max-w-none">Ahaku Store • Sembako &amp; Harian</p>
         </div>
       </div>
 
-      <div class="flex items-center space-x-2">
+      <div class="flex items-center space-x-2 shrink-0">
         <!-- Subscription Status Badge -->
-        <button onclick="selectMenu('subscription')" id="header-subscription-badge" title="Klik untuk lihat masa aktif & paket sewa" class="flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold transition-all shadow-sm">
+        <button onclick="selectMenu('subscription')" id="header-subscription-badge" title="Klik untuk lihat masa aktif & paket sewa" class="hidden sm:inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold transition-all shadow-sm whitespace-nowrap">
           <span id="header-subscription-icon">⭐</span>
           <span id="header-subscription-text">Trial 30 Hari</span>
         </button>
 
         <!-- Quick Cash Pill -->
-        <div class="flex flex-col items-end px-3 py-1 bg-slate-100 rounded-lg border border-slate-200 cursor-pointer" onclick="selectMenu('dashboard')" title="Uang Kas di Laci">
+        <div class="flex flex-col items-end px-3 py-1 bg-slate-100 rounded-lg border border-slate-200 cursor-pointer whitespace-nowrap" onclick="selectMenu('dashboard')" title="Uang Kas di Laci">
           <span class="text-[10px] text-slate-500 uppercase tracking-wide font-medium">Kas di Laci</span>
           <span id="header-cash-in-hand" class="text-xs font-bold text-emerald-700">Rp 0</span>
         </div>
@@ -668,36 +668,48 @@
         </div>
       </div>
 
-      <!-- Jembatan Kontrol Katalog Pembeli (tokoku.andhyz.my.id/toko-humaira) -->
-      <div class="bg-gradient-to-r from-emerald-900 via-emerald-800 to-teal-900 text-white rounded-2xl p-4 sm:p-5 shadow-md border border-emerald-700/50 space-y-3">
-        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div class="space-y-1">
+      <!-- Jembatan Kontrol Katalog Pembeli (tokoku.andhyz.my.id) -->
+      <div class="bg-gradient-to-r from-emerald-900 via-emerald-800 to-teal-900 text-white rounded-2xl p-4 sm:p-5 shadow-md border border-emerald-700/50 space-y-3.5">
+        <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+          <div class="space-y-1 min-w-0">
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-base">🛍️</span>
-              <h3 id="catalog-sync-heading" class="font-extrabold text-sm sm:text-base">Sinkronisasi Katalog Pembeli (tokoku.andhyz.my.id)</h3>
-              <span id="catalog-sync-badge" class="text-[10px] font-extrabold bg-emerald-400/20 text-emerald-200 border border-emerald-400/40 px-2.5 py-0.5 rounded-full">
+              <h3 id="catalog-sync-heading" class="font-extrabold text-sm sm:text-base tracking-tight">Sinkronisasi Katalog Pembeli</h3>
+              <span id="catalog-sync-badge" class="text-[10px] font-extrabold bg-emerald-400/20 text-emerald-200 border border-emerald-400/40 px-2.5 py-0.5 rounded-full whitespace-nowrap">
                 ● Siap Tersambung
               </span>
             </div>
-            <p class="text-[11px] text-emerald-100/85 leading-relaxed">
-              Kontrol dari 1 pintu: tambah/edit barang, tambah stok, dan transaksi kasir otomatis mengupdate katalog pembeli. Harga beli/modal tetap rahasia (tidak tampil ke pembeli).
+            <p class="text-xs text-emerald-100/85 leading-relaxed">
+              Kontrol dari 1 pintu: tambah/edit barang, stok, dan transaksi kasir otomatis mengupdate katalog WA pembeli. Harga modal tetap rahasia.
             </p>
           </div>
 
-          <div class="flex flex-wrap items-center gap-2 shrink-0">
-            <button onclick="loadSembakoStarterPackInPos()" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-amber-200 font-extrabold text-xs flex items-center space-x-1.5 transition" title="Isi 12 produk sembako + 3 Paket Hemat Dapur lengkap dengan HPP & langsung kirim ke Katalog">
+          <a id="catalog-url-pill" href="https://tokoku.andhyz.my.id/" target="_blank" rel="noopener noreferrer"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-[11px] font-bold text-emerald-100 whitespace-nowrap self-start shrink-0 transition">
+            <span>🔗</span>
+            <span id="catalog-url-pill-text">tokoku.andhyz.my.id</span>
+            <span class="text-emerald-300">↗</span>
+          </a>
+        </div>
+
+        <div class="pt-3 border-t border-white/15 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="loadSembakoStarterPackInPos()" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-amber-200 font-extrabold text-xs flex items-center space-x-1.5 whitespace-nowrap transition" title="Isi 12 produk sembako + 3 Paket Hemat Dapur lengkap dengan HPP & langsung kirim ke Katalog">
               <span>🛒</span>
               <span>Muat Paket Sembako</span>
             </button>
-            <button onclick="pullFromTokokuCatalog(true)" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white font-bold text-xs flex items-center space-x-1.5 transition">
+            <button onclick="pullFromTokokuCatalog(true)" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-xs flex items-center space-x-1.5 whitespace-nowrap transition">
               <span>📥</span>
               <span>Tarik dari Katalog</span>
             </button>
-            <button onclick="syncProductsToTokokuCatalog(true)" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs flex items-center space-x-1.5 transition shadow-sm">
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 ml-auto">
+            <button onclick="syncProductsToTokokuCatalog(true)" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs flex items-center space-x-1.5 whitespace-nowrap transition shadow-sm">
               <span>📤</span>
               <span>Kirim ke Katalog Pembeli</span>
             </button>
-            <a id="catalog-open-link" href="https://tokoku.andhyz.my.id/" target="_blank" rel="noopener noreferrer" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/40 text-white font-bold text-xs flex items-center space-x-1 transition">
+            <a id="catalog-open-link" href="https://tokoku.andhyz.my.id/" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/40 text-white font-bold text-xs flex items-center space-x-1.5 whitespace-nowrap transition">
               <span>🌐</span>
               <span>Lihat Katalog</span>
             </a>
@@ -743,16 +755,16 @@
 
         <div class="overflow-x-auto">
           <table class="w-full text-left text-xs">
-            <thead class="bg-slate-100/70 text-slate-600 uppercase font-semibold">
+            <thead class="bg-slate-100/80 text-slate-600 uppercase font-bold text-[11px] tracking-wide border-b border-slate-200/80">
               <tr>
-                <th class="py-3 px-4">Nama Produk</th>
-                <th class="py-3 px-4">Kategori</th>
-                <th class="py-3 px-4 text-right">Harga Beli</th>
-                <th class="py-3 px-4 text-right">Harga Jual</th>
-                <th class="py-3 px-4 text-center">Stok</th>
-                <th class="py-3 px-4 text-center">Prediksi Habis</th>
-                <th class="py-3 px-4 text-right">Modal Tertahan</th>
-                <th class="py-3 px-4 text-center">Aksi Belanja</th>
+                <th class="py-3 px-4 min-w-[240px]">Nama Produk</th>
+                <th class="py-3 px-3 whitespace-nowrap">Kategori</th>
+                <th class="py-3 px-3 text-right whitespace-nowrap">Harga Beli</th>
+                <th class="py-3 px-3 text-right whitespace-nowrap">Harga Jual</th>
+                <th class="py-3 px-3 text-center whitespace-nowrap">Stok</th>
+                <th class="py-3 px-3 text-center whitespace-nowrap">Prediksi Habis</th>
+                <th class="py-3 px-3 text-right whitespace-nowrap">Modal Tertahan</th>
+                <th class="py-3 px-4 text-center whitespace-nowrap">Aksi Belanja</th>
               </tr>
             </thead>
             <tbody id="inventory-table-body" class="divide-y divide-slate-100 font-medium">
@@ -2163,6 +2175,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
   <script src="./src/firebase.js"></script>
   <!-- Embedded Application Logic -->
-  <script src="./src/app.js?v=20.1"></script>
+  <script src="./src/app.js?v=20.2"></script>
 </body>
 </html>
