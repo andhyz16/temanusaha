@@ -5,7 +5,25 @@ const STANDALONE_PRIVATE_MODE = true;
 
 // ==================== JEMBATAN SINKRONISASI KATALOG PEMBELI (TOKOKU) ====================
 const TOKOKU_FIREBASE_DB_URL = 'https://tokokilatumkm-default-rtdb.asia-southeast1.firebasedatabase.app';
-const TOKOKU_LINKED_SLUG = 'toko-humaira';
+const TOKOKU_FIRESTORE_BASE = 'https://firestore.googleapis.com/v1/projects/temanusaha-64423/databases/(default)/documents/public_catalog';
+const TOKOKU_FIRESTORE_KEY = 'AIzaSyDlNS9iWizCxq6PLu3h8TJCUw0E_F3oOdw';
+let TOKOKU_LINKED_SLUG = 'toko-humaira';
+
+function makeTokokuSlug(name) {
+  return String(name || 'toko')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '') || 'toko-humaira';
+}
+
+function updateCatalogLinkUI(slug) {
+  if (!slug || slug === '__main__') return;
+  TOKOKU_LINKED_SLUG = slug;
+  const linkEl = document.getElementById('catalog-open-link');
+  if (linkEl) linkEl.href = `https://tokoku.andhyz.my.id/${slug}`;
+  const headEl = document.getElementById('catalog-sync-heading');
+  if (headEl) headEl.innerText = `Sinkronisasi Katalog Pembeli (tokoku.andhyz.my.id/${slug})`;
+}
 
 let pendingNewProductImage = '';
 let pendingEditProductImage = '';
@@ -118,14 +136,104 @@ function applyCatalogImagePreview(mode, src) {
   }
 }
 
+async function fetchSingleSlugFromDualCloud(slug) {
+  let rtdbData = null;
+  let lastStatus = 200;
+  try {
+    const res = await fetch(`${TOKOKU_FIREBASE_DB_URL}/stores/${encodeURIComponent(slug)}.json?t=${Date.now()}`);
+    lastStatus = res.status;
+    if (res.ok) {
+      const d = await res.json();
+      if (d && d.name) rtdbData = d;
+    }
+  } catch (e) {}
+
+  let fsData = null;
+  let fsStatus = 0;
+  try {
+    const fsRes = await fetch(`${TOKOKU_FIRESTORE_BASE}/${encodeURIComponent(slug)}?key=${TOKOKU_FIRESTORE_KEY}&t=${Date.now()}`);
+    fsStatus = fsRes.status;
+    if (fsRes.ok) {
+      const doc = await fsRes.json();
+      const raw = doc && doc.fields && doc.fields.payloadJson && doc.fields.payloadJson.stringValue;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.name) fsData = parsed;
+      }
+    }
+  } catch (e) {}
+
+  if (rtdbData && fsData) {
+    return { data: ((fsData.updatedAt || 0) > (rtdbData.updatedAt || 0)) ? fsData : rtdbData, status: 200 };
+  }
+  if (rtdbData || fsData) {
+    return { data: rtdbData || fsData, status: 200 };
+  }
+  const bothDenied = (lastStatus === 401 || lastStatus === 403) && (fsStatus === 401 || fsStatus === 403 || fsStatus === 0);
+  return { data: null, status: bothDenied ? 401 : 200 };
+}
+
 async function fetchRemoteTokokuStore() {
-  const res = await fetch(`${TOKOKU_FIREBASE_DB_URL}/stores/${encodeURIComponent(TOKOKU_LINKED_SLUG)}.json?t=${Date.now()}`);
-  if (!res.ok) {
-    const err = new Error('HTTP_' + res.status);
-    err.status = res.status;
+  // Cek __main__ (toko utama aktif di Mode Mandiri, misal Ahaku Store atau Toko Humaira) terlebih dahulu
+  const mainRes = await fetchSingleSlugFromDualCloud('__main__');
+  if (mainRes.status === 401) {
+    const err = new Error('HTTP_401');
+    err.status = 401;
     throw err;
   }
-  return await res.json();
+  if (mainRes.data && mainRes.data.name) {
+    updateCatalogLinkUI(makeTokokuSlug(mainRes.data.name));
+    return mainRes.data;
+  }
+
+  const profileSlug = (state.storeProfile && state.storeProfile.name && state.storeProfile.name !== 'Pusat TemanUsaha')
+    ? makeTokokuSlug(state.storeProfile.name)
+    : TOKOKU_LINKED_SLUG;
+  const slugRes = await fetchSingleSlugFromDualCloud(profileSlug);
+  if (slugRes.data && slugRes.data.name) {
+    updateCatalogLinkUI(makeTokokuSlug(slugRes.data.name));
+    return slugRes.data;
+  }
+  return null;
+}
+
+async function writeRemoteTokokuStore(storePayload) {
+  storePayload.updatedAt = storePayload.updatedAt || Date.now();
+  const activeSlug = makeTokokuSlug(storePayload.name);
+  updateCatalogLinkUI(activeSlug);
+  const slugsToWrite = Array.from(new Set([activeSlug, '__main__', 'toko-humaira']));
+
+  let anyOk = false;
+  let lastStatus = 0;
+
+  for (const sl of slugsToWrite) {
+    try {
+      const r1 = await fetch(`${TOKOKU_FIREBASE_DB_URL}/stores/${encodeURIComponent(sl)}.json`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(storePayload)
+      });
+      lastStatus = r1.status;
+      if (r1.ok) anyOk = true;
+    } catch (e) {}
+
+    try {
+      const r2 = await fetch(`${TOKOKU_FIRESTORE_BASE}/${encodeURIComponent(sl)}?key=${TOKOKU_FIRESTORE_KEY}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fields: {
+            payloadJson: { stringValue: JSON.stringify(storePayload) },
+            updatedAt: { integerValue: String(storePayload.updatedAt) }
+          }
+        })
+      });
+      if (r2.ok) anyOk = true;
+      else if (!lastStatus) lastStatus = r2.status;
+    } catch (e) {}
+  }
+
+  return { ok: anyOk, status: anyOk ? 200 : (lastStatus || 401), slug: activeSlug };
 }
 
 function renderIncomingTokokuOrders(orders) {
@@ -221,12 +329,9 @@ async function importTokokuOrderToCashier(orderId) {
 
     remoteStore.orders[ordIdx].posRecorded = true;
     remoteStore.orders[ordIdx].stockDeducted = true;
+    remoteStore.updatedAt = Date.now();
 
-    await fetch(`${TOKOKU_FIREBASE_DB_URL}/stores/${encodeURIComponent(TOKOKU_LINKED_SLUG)}.json`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(remoteStore)
-    });
+    await writeRemoteTokokuStore(remoteStore);
 
     renderIncomingTokokuOrders(remoteStore.orders);
     saveState({ syncCatalog: true });
@@ -244,11 +349,8 @@ async function dismissTokokuOrder(orderId) {
     const ordIdx = remoteStore.orders.findIndex(o => String(o.id) === String(orderId));
     if (ordIdx === -1) return;
     remoteStore.orders[ordIdx].posRecorded = true;
-    await fetch(`${TOKOKU_FIREBASE_DB_URL}/stores/${encodeURIComponent(TOKOKU_LINKED_SLUG)}.json`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(remoteStore)
-    });
+    remoteStore.updatedAt = Date.now();
+    await writeRemoteTokokuStore(remoteStore);
     renderIncomingTokokuOrders(remoteStore.orders);
   } catch (e) {}
 }
@@ -346,20 +448,16 @@ async function syncProductsToTokokuCatalog(showFeedback = false) {
       updatedAt: Date.now()
     };
 
-    const putRes = await fetch(`${TOKOKU_FIREBASE_DB_URL}/stores/${encodeURIComponent(TOKOKU_LINKED_SLUG)}.json`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updatedStorePayload)
-    });
+    const writeResult = await writeRemoteTokokuStore(updatedStorePayload);
 
-    if (!putRes.ok) {
-      if (putRes.status === 401 || putRes.status === 403) {
+    if (!writeResult.ok) {
+      if (writeResult.status === 401 || writeResult.status === 403) {
         setCatalogSyncBadge('error', '⚠️ Firebase Katalog Terkunci (Cek Rules)');
         if (showFeedback) {
-          alert('⚠️ Gagal mengirim ke katalog karena Rules Firebase "tokokilatumkm" terkunci (401).\n\nSilakan buka Firebase Console > tokokilatumkm > Realtime Database > Rules, ubah .read & .write menjadi true lalu Publish.');
+          alert('⚠️ Gagal mengirim ke katalog karena Rules Firebase terkunci (401).\n\nSilakan buka Firebase Console > Realtime Database / Firestore > Rules, ubah read & write menjadi true lalu Publish.');
         }
       } else {
-        setCatalogSyncBadge('error', '⚠️ Gagal Sinkron (HTTP ' + putRes.status + ')');
+        setCatalogSyncBadge('error', '⚠️ Gagal Sinkron (HTTP ' + writeResult.status + ')');
       }
       return false;
     }
@@ -368,10 +466,10 @@ async function syncProductsToTokokuCatalog(showFeedback = false) {
       renderIncomingTokokuOrders(remoteStore.orders);
     }
 
-    setCatalogSyncBadge('ok', `🟢 Tersambung (${mergedProducts.length} Produk Aktif)`);
+    setCatalogSyncBadge('ok', `🟢 Tersambung (${mergedProducts.length} Produk di /${writeResult.slug})`);
     if (showFeedback) {
       renderInventory();
-      alert(`✅ Berhasil! ${mergedProducts.length} produk, harga jual, foto, dan sisa stok dari Kasir sudah tampil live di:\nhttps://tokoku.andhyz.my.id/${TOKOKU_LINKED_SLUG}`);
+      alert(`✅ Berhasil! ${mergedProducts.length} produk, harga jual, foto, dan sisa stok dari Kasir sudah tampil live di:\nhttps://tokoku.andhyz.my.id/${writeResult.slug}`);
     }
     return true;
   } catch (err) {
