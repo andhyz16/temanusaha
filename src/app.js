@@ -3,6 +3,10 @@
 // MODE MANDIRI: Jika true, sembunyikan Landing Page promosi & tutup pendaftaran umum (hanya login internal)
 const STANDALONE_PRIVATE_MODE = true;
 
+// Daftar akun dummy lama yang selalu dibersihkan (dideklarasikan global agar initApp tidak error saat refresh!)
+const DUMMY_IDS = ['store-anw-beauty', 'store-haura-jewelry', 'store-berkah-barokah'];
+const DUMMY_EMAILS = ['atikah.nurfadhilah@gmail.com', 'khulafaurrasyidin04@gmail.com', 'pemilik@toko.com'];
+
 // ==================== JEMBATAN SINKRONISASI KATALOG PEMBELI (TOKOKU) ====================
 const TOKOKU_FIREBASE_DB_URL = 'https://tokokilatumkm-default-rtdb.asia-southeast1.firebasedatabase.app';
 const TOKOKU_FIRESTORE_BASE = 'https://firestore.googleapis.com/v1/projects/temanusaha-64423/databases/(default)/documents/public_catalog';
