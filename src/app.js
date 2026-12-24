@@ -426,7 +426,7 @@ async function syncProductsToTokokuCatalog(showFeedback = false) {
         name: p.name,
         price: Number(p.sellPrice) || 0,
         stock: Math.max(0, Number(p.stock) || 0),
-        category: p.category || (match ? match.category : '') || '',
+        category: (p.category !== undefined) ? p.category : ((match && match.category) || ''),
         isBestSeller: p.isBestSeller !== undefined ? !!p.isBestSeller : !!(match && match.isBestSeller),
         isBundle: p.isBundle !== undefined ? !!p.isBundle : !!(match && match.isBundle),
         wholesaleMin: p.wholesaleMin || (match && match.wholesaleMin) || 0,
@@ -550,7 +550,7 @@ async function pullFromTokokuCatalog(showFeedback = false) {
       return {
         id: existingLocal ? existingLocal.id : (rp.posId || rp.id || ('prod-tk-' + Date.now() + '-' + idx)),
         name: rp.name || 'Produk Katalog',
-        category: rp.category || (existingLocal ? existingLocal.category : 'Pakaian & Fashion'),
+        category: (rp.category !== undefined) ? rp.category : (existingLocal ? existingLocal.category : 'Sembako'),
         costPrice,
         sellPrice,
         stock,
