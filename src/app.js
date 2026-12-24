@@ -287,18 +287,34 @@ function renderIncomingTokokuOrders(orders) {
     const safeId = String(ord.id || '').replace(/'/g, '');
     const slotTag = ord.deliveryMethod ? `<span class="text-[10px] bg-white/15 text-amber-200 px-2 py-0.5 rounded-full font-bold">${ord.deliveryMethod}</span>` : '';
     const payTag = ord.paymentMethod ? `<span class="text-[10px] bg-emerald-400/20 text-emerald-100 px-2 py-0.5 rounded-full font-semibold">${ord.paymentMethod}</span>` : '';
+    const distTag = (ord.distanceKm !== undefined && ord.distanceKm !== null && ord.distanceKm !== '')
+      ? `<span class="text-[10px] bg-sky-400/25 text-sky-100 px-2 py-0.5 rounded-full font-bold">📏 ${ord.distanceKm} km</span>`
+      : '';
+    const mapsLink = ord.mapsUrl ||
+      ((ord.buyerLat !== undefined && ord.buyerLat !== '' && !isNaN(parseFloat(ord.buyerLat)))
+        ? `https://www.google.com/maps?q=${ord.buyerLat},${ord.buyerLng}`
+        : '');
+    const addrText = ord.fullAddress || ord.customerAddress || '';
+
     return `
-      <div class="bg-white/10 backdrop-blur-sm border border-white/15 rounded-xl px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+      <div class="bg-white/10 backdrop-blur-sm border border-white/15 rounded-xl px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
         <div class="min-w-0 space-y-0.5">
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="font-bold text-white truncate">${ord.customerName || 'Pelanggan WA'}</span>
             ${slotTag}
             ${payTag}
+            ${distTag}
             <span class="text-[10px] font-normal text-emerald-200">• ${ord.date || ''}</span>
           </div>
           <div class="text-[11px] text-emerald-100/90 truncate">${summary} — <strong class="text-amber-300">${formatRupiah(ord.total || 0)}</strong></div>
+          ${addrText ? `<div class="text-[11px] text-emerald-200/85 truncate">📍 ${addrText}</div>` : ''}
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
+          ${mapsLink ? `
+            <a href="${mapsLink}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-sky-500/30 hover:bg-sky-500/45 border border-sky-300/40 text-white font-bold text-[11px] whitespace-nowrap">
+              🗺️ Maps
+            </a>
+          ` : ''}
           <button onclick="importTokokuOrderToCashier('${safeId}')" class="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-[11px] whitespace-nowrap">
             ✓ Terima & Catat Kasir
           </button>
