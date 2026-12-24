@@ -668,6 +668,51 @@
         </div>
       </div>
 
+      <!-- Jembatan Kontrol Katalog Pembeli (tokoku.andhyz.my.id/toko-humaira) -->
+      <div class="bg-gradient-to-r from-emerald-900 via-emerald-800 to-teal-900 text-white rounded-2xl p-4 sm:p-5 shadow-md border border-emerald-700/50 space-y-3">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-base">🛍️</span>
+              <h3 class="font-extrabold text-sm sm:text-base">Sinkronisasi Katalog Pembeli (tokoku.andhyz.my.id/toko-humaira)</h3>
+              <span id="catalog-sync-badge" class="text-[10px] font-extrabold bg-emerald-400/20 text-emerald-200 border border-emerald-400/40 px-2.5 py-0.5 rounded-full">
+                ● Siap Tersambung
+              </span>
+            </div>
+            <p class="text-[11px] text-emerald-100/85 leading-relaxed">
+              Kontrol dari 1 pintu: tambah/edit barang, tambah stok, dan transaksi kasir otomatis mengupdate katalog pembeli. Harga beli/modal tetap rahasia (tidak tampil ke pembeli).
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button onclick="pullFromTokokuCatalog(true)" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white font-bold text-xs flex items-center space-x-1.5 transition">
+              <span>📥</span>
+              <span>Tarik dari Katalog</span>
+            </button>
+            <button onclick="syncProductsToTokokuCatalog(true)" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs flex items-center space-x-1.5 transition shadow-sm">
+              <span>📤</span>
+              <span>Kirim ke Katalog Pembeli</span>
+            </button>
+            <a href="https://tokoku.andhyz.my.id/toko-humaira" target="_blank" rel="noopener noreferrer" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/40 text-white font-bold text-xs flex items-center space-x-1 transition">
+              <span>🌐</span>
+              <span>Lihat Katalog</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- Bar Pesanan Masuk dari Katalog Online (Muncul Otomatis Jika Ada Order WA Baru) -->
+        <div id="tokoku-incoming-orders-box" class="hidden pt-3 border-t border-white/15 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-extrabold text-amber-300 flex items-center gap-1.5">
+              <span>🔔</span>
+              <span id="tokoku-incoming-orders-title">Pesanan Baru dari Katalog Online:</span>
+            </span>
+            <button onclick="pullFromTokokuCatalog(false)" class="text-[11px] text-emerald-200 hover:underline">Segarkan Pesanan</button>
+          </div>
+          <div id="tokoku-incoming-orders-list" class="space-y-1.5"></div>
+        </div>
+      </div>
+
       <!-- Product List & Actions -->
       <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
@@ -1439,7 +1484,22 @@
         <button onclick="closeAddProductModal()" class="text-slate-400 hover:text-slate-600 text-lg font-bold">&times;</button>
       </div>
 
-      <div class="space-y-3 text-xs">
+      <div class="space-y-3 text-xs max-h-[75vh] overflow-y-auto pr-1">
+        <!-- Foto Produk untuk Katalog Pembeli -->
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Foto Produk di Katalog Pembeli <span class="text-slate-400 font-normal">(Opsional)</span>:</label>
+          <div class="flex items-center space-x-3 p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
+            <div class="w-14 h-14 rounded-xl bg-white border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-xl text-slate-300">
+              <img id="new-prod-img-preview" src="" class="w-full h-full object-cover hidden">
+              <span id="new-prod-img-placeholder">📷</span>
+            </div>
+            <div class="flex-1 space-y-1.5 min-w-0">
+              <input type="file" id="new-prod-img-file" accept="image/*" onchange="handleCatalogProductImageUpload(event, 'new')" class="block w-full text-[11px] text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-emerald-100 file:text-emerald-800 hover:file:bg-emerald-200 cursor-pointer">
+              <input type="text" id="new-prod-img-url" oninput="handleCatalogProductImageUrl(this.value, 'new')" placeholder="Atau tempel link foto (https://...)" class="w-full border border-slate-200 rounded-lg px-2.5 py-1 text-[11px] bg-white focus:outline-emerald-500">
+            </div>
+          </div>
+        </div>
+
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Nama Produk:</label>
           <input type="text" id="new-prod-name" placeholder="Misal: Daster Rayon Jumbo / Minyak Goreng 2L" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:outline-emerald-500">
@@ -1503,6 +1563,10 @@
             <input type="number" id="new-prod-min" value="5" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:outline-emerald-500">
           </div>
         </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Deskripsi Singkat di Katalog <span class="text-slate-400 font-normal">(Opsional)</span>:</label>
+          <textarea id="new-prod-desc" rows="2" placeholder="Bahan, ukuran, atau keunggulan produk untuk dilihat pembeli..." class="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-xs focus:outline-emerald-500"></textarea>
+        </div>
       </div>
 
       <button onclick="submitNewProduct()" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-md">
@@ -1524,7 +1588,25 @@
 
       <input type="hidden" id="edit-prod-id">
 
-      <div class="space-y-3 text-xs">
+      <div class="space-y-3 text-xs max-h-[75vh] overflow-y-auto pr-1">
+        <!-- Foto Produk untuk Katalog Pembeli -->
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Foto Produk di Katalog Pembeli <span class="text-slate-400 font-normal">(Opsional)</span>:</label>
+          <div class="flex items-center space-x-3 p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
+            <div class="w-14 h-14 rounded-xl bg-white border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-xl text-slate-300">
+              <img id="edit-prod-img-preview" src="" class="w-full h-full object-cover hidden">
+              <span id="edit-prod-img-placeholder">📷</span>
+            </div>
+            <div class="flex-1 space-y-1.5 min-w-0">
+              <input type="file" id="edit-prod-img-file" accept="image/*" onchange="handleCatalogProductImageUpload(event, 'edit')" class="block w-full text-[11px] text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-emerald-100 file:text-emerald-800 hover:file:bg-emerald-200 cursor-pointer">
+              <div class="flex items-center space-x-1.5">
+                <input type="text" id="edit-prod-img-url" oninput="handleCatalogProductImageUrl(this.value, 'edit')" placeholder="Atau tempel link foto..." class="flex-1 border border-slate-200 rounded-lg px-2.5 py-1 text-[11px] bg-white focus:outline-emerald-500">
+                <button type="button" onclick="clearCatalogProductImage('edit')" class="px-2 py-1 text-[10px] font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg border border-red-200">Hapus</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Nama Produk:</label>
           <input type="text" id="edit-prod-name" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:outline-emerald-500 font-bold">
@@ -1587,6 +1669,10 @@
             <label class="block font-semibold text-slate-700 mb-1">Batas Minimal Stok:</label>
             <input type="number" id="edit-prod-min" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:outline-emerald-500">
           </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Deskripsi Singkat di Katalog <span class="text-slate-400 font-normal">(Opsional)</span>:</label>
+          <textarea id="edit-prod-desc" rows="2" placeholder="Bahan, ukuran, atau keunggulan produk..." class="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-xs focus:outline-emerald-500"></textarea>
         </div>
       </div>
 
@@ -2073,6 +2159,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
   <script src="./src/firebase.js"></script>
   <!-- Embedded Application Logic -->
-  <script src="./src/app.js?v=16.0"></script>
+  <script src="./src/app.js?v=17.0"></script>
 </body>
 </html>

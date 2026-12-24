@@ -3,6 +3,519 @@
 // MODE MANDIRI: Jika true, sembunyikan Landing Page promosi & tutup pendaftaran umum (hanya login internal)
 const STANDALONE_PRIVATE_MODE = true;
 
+// ==================== JEMBATAN SINKRONISASI KATALOG PEMBELI (TOKOKU) ====================
+const TOKOKU_FIREBASE_DB_URL = 'https://tokokilatumkm-default-rtdb.asia-southeast1.firebasedatabase.app';
+const TOKOKU_LINKED_SLUG = 'toko-humaira';
+
+let pendingNewProductImage = '';
+let pendingEditProductImage = '';
+let latestTokokuOrdersCache = [];
+let catalogSyncTimer = null;
+
+function setCatalogSyncBadge(status, label) {
+  const badge = document.getElementById('catalog-sync-badge');
+  if (!badge) return;
+  badge.innerText = label;
+  if (status === 'ok') {
+    badge.className = 'text-[10px] font-extrabold bg-emerald-400/20 text-emerald-200 border border-emerald-400/40 px-2.5 py-0.5 rounded-full';
+  } else if (status === 'syncing') {
+    badge.className = 'text-[10px] font-extrabold bg-amber-400/25 text-amber-200 border border-amber-300/40 px-2.5 py-0.5 rounded-full animate-pulse';
+  } else {
+    badge.className = 'text-[10px] font-extrabold bg-rose-500/30 text-rose-100 border border-rose-300/50 px-2.5 py-0.5 rounded-full';
+  }
+}
+
+function isUntouchedDefaultDemoProducts(products) {
+  if (!Array.isArray(products) || products.length === 0) return true;
+  const demoNames = ['Beras Pandan Wangi 5kg', 'Minyak Goreng Sawit 2L', 'Telur Ayam Ras Segar 1kg'];
+  const matchCount = products.filter(p => demoNames.includes(p.name)).length;
+  return matchCount >= 2;
+}
+
+function normalizeTokokuWaPhone(raw) {
+  let p = String(raw || '').replace(/\D/g, '');
+  if (!p) return '6282299777924';
+  if (p.startsWith('0')) p = '62' + p.substring(1);
+  else if (!p.startsWith('62')) p = '62' + p;
+  return p;
+}
+
+function generateTokokuSignature(phone, expYmd) {
+  const cleanPhone = normalizeTokokuWaPhone(phone);
+  const raw = `TOKOKILAT_SAAS_2026_HALAL_BERKAH|${cleanPhone}|${expYmd}`;
+  let h1 = 0xdeadbeef ^ raw.length;
+  let h2 = 0x41c6ce57 ^ raw.length;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  const combined = (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36).toUpperCase();
+  return combined.padStart(6, '8').substring(0, 6);
+}
+
+function handleCatalogProductImageUpload(event, mode) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(evt) {
+    const img = new Image();
+    img.onload = function() {
+      const canvas = document.createElement('canvas');
+      const MAX_SIZE = 600;
+      let w = img.width;
+      let h = img.height;
+      if (w > h) {
+        if (w > MAX_SIZE) { h *= MAX_SIZE / w; w = MAX_SIZE; }
+      } else {
+        if (h > MAX_SIZE) { w *= MAX_SIZE / h; h = MAX_SIZE; }
+      }
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      const compressed = canvas.toDataURL('image/jpeg', 0.78);
+      applyCatalogImagePreview(mode, compressed);
+      const urlInp = document.getElementById(mode === 'new' ? 'new-prod-img-url' : 'edit-prod-img-url');
+      if (urlInp) urlInp.value = '';
+    };
+    img.src = evt.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function handleCatalogProductImageUrl(url, mode) {
+  const clean = (url || '').trim();
+  applyCatalogImagePreview(mode, clean);
+}
+
+function clearCatalogProductImage(mode) {
+  applyCatalogImagePreview(mode, '');
+  const fileInp = document.getElementById(mode === 'new' ? 'new-prod-img-file' : 'edit-prod-img-file');
+  const urlInp = document.getElementById(mode === 'new' ? 'new-prod-img-url' : 'edit-prod-img-url');
+  if (fileInp) fileInp.value = '';
+  if (urlInp) urlInp.value = '';
+}
+
+function applyCatalogImagePreview(mode, src) {
+  if (mode === 'new') pendingNewProductImage = src || '';
+  else pendingEditProductImage = src || '';
+
+  const preview = document.getElementById(mode === 'new' ? 'new-prod-img-preview' : 'edit-prod-img-preview');
+  const placeholder = document.getElementById(mode === 'new' ? 'new-prod-img-placeholder' : 'edit-prod-img-placeholder');
+  if (preview && placeholder) {
+    if (src) {
+      preview.src = src;
+      preview.classList.remove('hidden');
+      placeholder.classList.add('hidden');
+    } else {
+      preview.src = '';
+      preview.classList.add('hidden');
+      placeholder.classList.remove('hidden');
+    }
+  }
+}
+
+async function fetchRemoteTokokuStore() {
+  const res = await fetch(`${TOKOKU_FIREBASE_DB_URL}/stores/${encodeURIComponent(TOKOKU_LINKED_SLUG)}.json?t=${Date.now()}`);
+  if (!res.ok) {
+    const err = new Error('HTTP_' + res.status);
+    err.status = res.status;
+    throw err;
+  }
+  return await res.json();
+}
+
+function renderIncomingTokokuOrders(orders) {
+  latestTokokuOrdersCache = Array.isArray(orders) ? orders : [];
+  const box = document.getElementById('tokoku-incoming-orders-box');
+  const list = document.getElementById('tokoku-incoming-orders-list');
+  const title = document.getElementById('tokoku-incoming-orders-title');
+  if (!box || !list) return;
+
+  const pendingOrders = latestTokokuOrdersCache.filter(o => o && !o.posRecorded);
+  if (pendingOrders.length === 0) {
+    box.classList.add('hidden');
+    list.innerHTML = '';
+    return;
+  }
+
+  box.classList.remove('hidden');
+  if (title) title.innerText = `${pendingOrders.length} Pesanan Baru dari Katalog Online (Belum Dicatat ke Kasir):`;
+
+  list.innerHTML = pendingOrders.slice(0, 5).map(ord => {
+    const summary = (ord.items || []).map(it => `${it.name}${it.variant ? ` (${it.variant})` : ''} x${it.qty}`).join(', ');
+    const safeId = String(ord.id || '').replace(/'/g, '');
+    return `
+      <div class="bg-white/10 backdrop-blur-sm border border-white/15 rounded-xl px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+        <div class="min-w-0">
+          <div class="font-bold text-white truncate">${ord.customerName || 'Pelanggan WA'} <span class="text-[10px] font-normal text-emerald-200">• ${ord.date || ''}</span></div>
+          <div class="text-[11px] text-emerald-100/90 truncate">${summary} — <strong class="text-amber-300">${formatRupiah(ord.total || 0)}</strong></div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button onclick="importTokokuOrderToCashier('${safeId}')" class="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-[11px] whitespace-nowrap">
+            ✓ Terima & Catat Kasir
+          </button>
+          <button onclick="dismissTokokuOrder('${safeId}')" title="Abaikan pesanan ini" class="px-2 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px]">
+            ✕
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function importTokokuOrderToCashier(orderId) {
+  try {
+    const remoteStore = await fetchRemoteTokokuStore();
+    if (!remoteStore || !Array.isArray(remoteStore.orders)) return;
+    const ordIdx = remoteStore.orders.findIndex(o => String(o.id) === String(orderId));
+    if (ordIdx === -1) return;
+    const ord = remoteStore.orders[ordIdx];
+    if (ord.posRecorded) return;
+
+    let totalCost = 0;
+    const trxItems = [];
+
+    (ord.items || []).forEach(it => {
+      const prod = state.products.find(p =>
+        String(p.id) === String(it.posId || it.id) ||
+        (p.name || '').trim().toLowerCase() === String(it.name || '').trim().toLowerCase()
+      );
+      const qty = Number(it.qty) || 1;
+      const sellPrice = Number(it.price) || (prod ? prod.sellPrice : 0);
+      const costPrice = prod ? (Number(prod.costPrice) || 0) : Math.round(sellPrice * 0.75);
+      totalCost += costPrice * qty;
+
+      if (prod && !ord.stockDeducted) {
+        prod.stock = Math.max(0, (Number(prod.stock) || 0) - qty);
+      }
+
+      trxItems.push({
+        productId: prod ? prod.id : it.id,
+        name: it.variant ? `${it.name} (${it.variant})` : it.name,
+        qty,
+        price: sellPrice,
+        cost: costPrice
+      });
+    });
+
+    const totalAmount = Number(ord.total) || trxItems.reduce((s, x) => s + x.price * x.qty, 0);
+    const now = new Date();
+    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+    state.transactions.push({
+      id: 'trx-wa-' + Date.now(),
+      time: timeStr,
+      type: 'sale',
+      customer: `${ord.customerName || 'Pembeli Online'} (Katalog WA)`,
+      items: trxItems,
+      totalAmount,
+      totalCost,
+      grossProfit: totalAmount - totalCost,
+      paymentMethod: 'cash',
+      status: 'paid'
+    });
+
+    remoteStore.orders[ordIdx].posRecorded = true;
+    remoteStore.orders[ordIdx].stockDeducted = true;
+
+    await fetch(`${TOKOKU_FIREBASE_DB_URL}/stores/${encodeURIComponent(TOKOKU_LINKED_SLUG)}.json`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(remoteStore)
+    });
+
+    renderIncomingTokokuOrders(remoteStore.orders);
+    saveState({ syncCatalog: true });
+    renderAll();
+    alert(`✅ Pesanan "${ord.customerName}" sebesar ${formatRupiah(totalAmount)} berhasil dicatat ke omzet Kasir & stok otomatis disesuaikan!`);
+  } catch (err) {
+    alert('Gagal mencatat pesanan dari katalog: ' + err.message);
+  }
+}
+
+async function dismissTokokuOrder(orderId) {
+  try {
+    const remoteStore = await fetchRemoteTokokuStore();
+    if (!remoteStore || !Array.isArray(remoteStore.orders)) return;
+    const ordIdx = remoteStore.orders.findIndex(o => String(o.id) === String(orderId));
+    if (ordIdx === -1) return;
+    remoteStore.orders[ordIdx].posRecorded = true;
+    await fetch(`${TOKOKU_FIREBASE_DB_URL}/stores/${encodeURIComponent(TOKOKU_LINKED_SLUG)}.json`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(remoteStore)
+    });
+    renderIncomingTokokuOrders(remoteStore.orders);
+  } catch (e) {}
+}
+
+/**
+ * Mengirim produk, harga jual, stok & profil dari Kasir TemanUsaha -> Katalog Pembeli (tokoku.andhyz.my.id/toko-humaira)
+ * Mempertahankan foto, diskon, varian, grosir, dan riwayat pesanan WA yang sudah ada di Katalog.
+ */
+async function syncProductsToTokokuCatalog(showFeedback = false) {
+  try {
+    setCatalogSyncBadge('syncing', '⏳ Menyinkronkan...');
+    let remoteStore = null;
+    try {
+      remoteStore = await fetchRemoteTokokuStore();
+    } catch (fetchErr) {
+      if (fetchErr.status === 401 || fetchErr.status === 403) {
+        setCatalogSyncBadge('error', '⚠️ Firebase Katalog Terkunci (Cek Rules)');
+        if (showFeedback) {
+          alert('⚠️ Database Firebase "tokokilatumkm" masih terkunci (Rules Expired 30 Hari)!\n\nBuka Firebase Console > project tokokilatumkm > Realtime Database > tab Rules, ubah .read dan .write menjadi true lalu klik Publish.');
+        }
+        return false;
+      }
+    }
+
+    const existingProducts = (remoteStore && Array.isArray(remoteStore.products)) ? remoteStore.products : [];
+    const hasRealRemoteProducts = existingProducts.length > 0 &&
+      !(existingProducts.length === 1 && existingProducts[0].name === 'Produk Unggulan Toko Humaira');
+
+    // PENGAMAN ANTI-TIMPA: Jangan timpa katalog asli dengan produk sembako demo bawaan!
+    if (!showFeedback && isUntouchedDefaultDemoProducts(state.products) && hasRealRemoteProducts) {
+      await pullFromTokokuCatalog(false);
+      return true;
+    }
+
+    const existingById = new Map();
+    const existingByName = new Map();
+    existingProducts.forEach(ep => {
+      if (!ep) return;
+      if (ep.id) existingById.set(String(ep.id), ep);
+      if (ep.posId) existingById.set(String(ep.posId), ep);
+      if (ep.name) existingByName.set(String(ep.name).trim().toLowerCase(), ep);
+    });
+
+    const mergedProducts = (state.products || []).map((p, idx) => {
+      const match = existingById.get(String(p.id)) || existingByName.get(String(p.name || '').trim().toLowerCase());
+      const resolvedImage = (p.image !== undefined && p.image !== '')
+        ? p.image
+        : (p.imageCleared ? '' : ((match && match.image) || ''));
+      const resolvedDesc = (p.desc && p.desc.trim())
+        ? p.desc.trim()
+        : ((match && match.desc) || `Tersedia dalam satuan ${p.unit || 'pcs'}. Siap dipesan langsung via WhatsApp.`);
+
+      // Pastikan p.image di lokal ikut menyimpan foto katalog yang sudah ada agar terlihat juga di tabel Kasir
+      if (!p.image && resolvedImage && !p.imageCleared) {
+        p.image = resolvedImage;
+      }
+
+      return {
+        ...(match || {}),
+        id: match ? match.id : (p.id || ('prod_' + (idx + 1))),
+        posId: p.id,
+        name: p.name,
+        price: Number(p.sellPrice) || 0,
+        stock: Math.max(0, Number(p.stock) || 0),
+        category: p.category || (match ? match.category : '') || '',
+        image: resolvedImage,
+        desc: resolvedDesc
+      };
+    });
+
+    const profile = state.storeProfile || {};
+    const storePhone = normalizeTokokuWaPhone((remoteStore && remoteStore.phone) || profile.phone || '6282299777924');
+    const expYmd = (remoteStore && remoteStore.exp) || '20991231';
+    const isImageLogo = profile.logo && (profile.logo.startsWith('data:image') || profile.logo.startsWith('http'));
+
+    const updatedStorePayload = {
+      ...(remoteStore || {}),
+      name: (profile.name && profile.name !== 'Pusat TemanUsaha' && profile.name !== 'Toko Berkah Mandiri')
+        ? profile.name
+        : ((remoteStore && remoteStore.name) || 'Toko Humaira'),
+      phone: storePhone,
+      location: (profile.address && profile.address !== 'Alamat Toko Belum Diatur' && profile.address !== 'Pasar Induk Blok A No. 12')
+        ? profile.address
+        : ((remoteStore && remoteStore.location) || 'Makassar'),
+      logo: isImageLogo ? profile.logo : ((remoteStore && remoteStore.logo) || ''),
+      pin: (remoteStore && remoteStore.pin) || '@Adiba05',
+      exp: expYmd,
+      sig: generateTokokuSignature(storePhone, expYmd),
+      payments: (remoteStore && remoteStore.payments) || ['QRIS', 'Transfer Bank', 'Tunai / COD'],
+      nicheKey: (remoteStore && remoteStore.nicheKey) || 'fashion',
+      nicheInfo: (remoteStore && remoteStore.nicheInfo) || {
+        theme: { bannerGrad: 'from-emerald-800 to-teal-900', avatar: '🛍️' }
+      },
+      products: mergedProducts,
+      updatedAt: Date.now()
+    };
+
+    const putRes = await fetch(`${TOKOKU_FIREBASE_DB_URL}/stores/${encodeURIComponent(TOKOKU_LINKED_SLUG)}.json`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updatedStorePayload)
+    });
+
+    if (!putRes.ok) {
+      if (putRes.status === 401 || putRes.status === 403) {
+        setCatalogSyncBadge('error', '⚠️ Firebase Katalog Terkunci (Cek Rules)');
+        if (showFeedback) {
+          alert('⚠️ Gagal mengirim ke katalog karena Rules Firebase "tokokilatumkm" terkunci (401).\n\nSilakan buka Firebase Console > tokokilatumkm > Realtime Database > Rules, ubah .read & .write menjadi true lalu Publish.');
+        }
+      } else {
+        setCatalogSyncBadge('error', '⚠️ Gagal Sinkron (HTTP ' + putRes.status + ')');
+      }
+      return false;
+    }
+
+    if (remoteStore && Array.isArray(remoteStore.orders)) {
+      renderIncomingTokokuOrders(remoteStore.orders);
+    }
+
+    setCatalogSyncBadge('ok', `🟢 Tersambung (${mergedProducts.length} Produk Aktif)`);
+    if (showFeedback) {
+      renderInventory();
+      alert(`✅ Berhasil! ${mergedProducts.length} produk, harga jual, foto, dan sisa stok dari Kasir sudah tampil live di:\nhttps://tokoku.andhyz.my.id/${TOKOKU_LINKED_SLUG}`);
+    }
+    return true;
+  } catch (err) {
+    console.warn('Catalog sync error:', err);
+    setCatalogSyncBadge('error', '⚠️ Koneksi Katalog Offline');
+    if (showFeedback) {
+      alert('Gagal terhubung ke server katalog: ' + err.message);
+    }
+    return false;
+  }
+}
+
+/**
+ * Menarik produk & pesanan dari Katalog Pembeli (tokoku.andhyz.my.id/toko-humaira) masuk ke Kasir TemanUsaha.
+ * Mempertahankan Harga Beli/Modal (costPrice) yang sudah pernah dicatat di Kasir.
+ */
+async function pullFromTokokuCatalog(showFeedback = false) {
+  try {
+    setCatalogSyncBadge('syncing', '⏳ Menarik Katalog...');
+    const remoteStore = await fetchRemoteTokokuStore();
+
+    if (!remoteStore || !Array.isArray(remoteStore.products) || remoteStore.products.length === 0) {
+      setCatalogSyncBadge('ok', '🟢 Katalog Siap (Belum Ada Produk)');
+      if (showFeedback) {
+        alert('Katalog online belum memiliki produk. Silakan klik "Kirim ke Katalog Pembeli" untuk mengirim daftar barang dari Kasir.');
+      }
+      return false;
+    }
+
+    renderIncomingTokokuOrders(remoteStore.orders || []);
+
+    // Jika katalog remote hanya berisi 1 produk dummy placeholder dan kita sudah punya produk sendiri, jangan timpa
+    if (!showFeedback && remoteStore.products.length === 1 && remoteStore.products[0].name === 'Produk Unggulan Toko Humaira' && !isUntouchedDefaultDemoProducts(state.products)) {
+      setCatalogSyncBadge('ok', `🟢 Tersambung (${state.products.length} Produk)`);
+      return false;
+    }
+
+    const localById = new Map();
+    const localByName = new Map();
+    (state.products || []).forEach(lp => {
+      if (lp.id) localById.set(String(lp.id), lp);
+      if (lp.name) localByName.set(String(lp.name).trim().toLowerCase(), lp);
+    });
+
+    const importedProducts = remoteStore.products.map((rp, idx) => {
+      const existingLocal = (rp.posId && localById.get(String(rp.posId))) ||
+        localById.get(String(rp.id)) ||
+        localByName.get(String(rp.name || '').trim().toLowerCase());
+
+      const sellPrice = Number(rp.price) || (existingLocal ? existingLocal.sellPrice : 0);
+      // Jika produk baru dari katalog belum punya harga modal di kasir, estimasi awal 75% dari harga jual (bisa diedit kapan saja)
+      const costPrice = existingLocal ? Number(existingLocal.costPrice) : Math.round(sellPrice * 0.75);
+      const hasStock = rp.stock !== undefined && rp.stock !== null && String(rp.stock).trim() !== '';
+      const stock = hasStock ? Math.max(0, parseInt(rp.stock, 10) || 0) : (existingLocal ? existingLocal.stock : 20);
+
+      return {
+        id: existingLocal ? existingLocal.id : (rp.posId || rp.id || ('prod-tk-' + Date.now() + '-' + idx)),
+        name: rp.name || 'Produk Katalog',
+        category: rp.category || (existingLocal ? existingLocal.category : 'Pakaian & Fashion'),
+        costPrice,
+        sellPrice,
+        stock,
+        minStock: existingLocal ? (existingLocal.minStock || 5) : 5,
+        dailySalesAvg: existingLocal ? (existingLocal.dailySalesAvg || 1) : 1,
+        unit: existingLocal ? (existingLocal.unit || 'pcs') : 'pcs',
+        image: rp.image || (existingLocal ? existingLocal.image : ''),
+        desc: rp.desc || (existingLocal ? existingLocal.desc : '')
+      };
+    });
+
+    state.products = importedProducts;
+    if (remoteStore.name && (!state.storeProfile || state.storeProfile.name === 'Pusat TemanUsaha' || state.storeProfile.name === 'Toko Berkah Mandiri')) {
+      state.storeProfile = {
+        ...state.storeProfile,
+        name: remoteStore.name,
+        address: remoteStore.location || (state.storeProfile && state.storeProfile.address) || 'Makassar',
+        logo: (remoteStore.logo && remoteStore.logo.trim()) ? remoteStore.logo : ((state.storeProfile && state.storeProfile.logo) || '🛍️')
+      };
+    }
+
+    saveState({ syncCatalog: false });
+    renderAll();
+    setCatalogSyncBadge('ok', `🟢 Tersambung (${importedProducts.length} Produk Aktif)`);
+
+    if (showFeedback) {
+      alert(`✅ Berhasil menarik ${importedProducts.length} produk dari Katalog Pembeli (${remoteStore.name}) ke Kasir!\n\nCatatan: Untuk produk baru dari katalog, silakan cek/sesuaikan Harga Beli (Modal) melalui tombol "✏️ Edit" agar hitungan Laba Bersih makin akurat.`);
+    }
+    return true;
+  } catch (err) {
+    console.warn('Pull catalog error:', err);
+    if (err.status === 401 || err.status === 403) {
+      setCatalogSyncBadge('error', '⚠️ Firebase Katalog Terkunci (Cek Rules)');
+      if (showFeedback) {
+        alert('⚠️ Database Firebase "tokokilatumkm" terkunci (Rules Expired 30 Hari).\n\nBuka Firebase Console > project tokokilatumkm > Realtime Database > Rules, ubah .read dan .write menjadi true lalu Publish.');
+      }
+    } else {
+      setCatalogSyncBadge('error', '⚠️ Gagal Tarik Katalog');
+      if (showFeedback) alert('Gagal menarik data katalog: ' + err.message);
+    }
+    return false;
+  }
+}
+
+function scheduleAutoCatalogSync() {
+  if (catalogSyncTimer) clearTimeout(catalogSyncTimer);
+  catalogSyncTimer = setTimeout(() => {
+    syncProductsToTokokuCatalog(false);
+  }, 600);
+}
+
+async function initTokokuCatalogBridge() {
+  try {
+    const remoteStore = await fetchRemoteTokokuStore();
+    if (remoteStore) {
+      renderIncomingTokokuOrders(remoteStore.orders || []);
+      const remoteProds = Array.isArray(remoteStore.products) ? remoteStore.products : [];
+      const hasRealRemote = remoteProds.length > 0 &&
+        !(remoteProds.length === 1 && remoteProds[0].name === 'Produk Unggulan Toko Humaira');
+
+      if (isUntouchedDefaultDemoProducts(state.products) && hasRealRemote) {
+        await pullFromTokokuCatalog(false);
+        return;
+      }
+      setCatalogSyncBadge('ok', `🟢 Tersambung (${remoteProds.length} Produk di Katalog)`);
+    } else {
+      setCatalogSyncBadge('ok', '🟢 Siap Kirim ke Katalog');
+    }
+  } catch (err) {
+    if (err.status === 401 || err.status === 403) {
+      setCatalogSyncBadge('error', '⚠️ Firebase Katalog Terkunci (Cek Rules)');
+    } else {
+      setCatalogSyncBadge('error', '⚠️ Katalog Belum Terhubung');
+    }
+  }
+}
+
+window.handleCatalogProductImageUpload = handleCatalogProductImageUpload;
+window.handleCatalogProductImageUrl = handleCatalogProductImageUrl;
+window.clearCatalogProductImage = clearCatalogProductImage;
+window.syncProductsToTokokuCatalog = syncProductsToTokokuCatalog;
+window.pullFromTokokuCatalog = pullFromTokokuCatalog;
+window.importTokokuOrderToCashier = importTokokuOrderToCashier;
+window.dismissTokokuOrder = dismissTokokuOrder;
+
 // ==================== KONFIGURASI ASISTEN AI (GEMINI & SMART ENGINE) ====================
 
 const DEFAULT_GEMINI_KEY = 'AQ.Ab8RN6KeEVS6Pd_x0h-pZau8bPAZyItMGgCyVKDiqqScTZM49w';
@@ -1786,6 +2299,7 @@ function initApp() {
     initFirebase();
   }
   connectFirestoreSync();
+  initTokokuCatalogBridge();
 }
 
 function connectFirestoreSync() {
@@ -1796,12 +2310,16 @@ function connectFirestoreSync() {
 
   // PENTING: Hanya sinkronkan data toko jika pengguna SUDAH login dan memiliki storeId sah!
   // Jangan sync sembarangan ke dokumen dummy (seperti toko-berkah) yang berisi data toko lama.
-  if (!state.currentUser || !state.currentUser.storeId || state.currentUser.role === 'super_admin') {
+  if (!state.currentUser || (!state.currentUser.storeId && state.currentUser.role !== 'super_admin')) {
+    setCloudStatus('connected', 'Firebase Cloud Siap ✓');
+    return;
+  }
+  if (state.currentUser.role === 'super_admin' && !STANDALONE_PRIVATE_MODE) {
     setCloudStatus('connected', 'Firebase Cloud Siap ✓');
     return;
   }
 
-  const storeDocId = state.currentUser.storeId;
+  const storeDocId = (state.currentUser.role === 'super_admin') ? 'store-humaira-main' : state.currentUser.storeId;
   const storeDocRef = db.collection('stores').doc(storeDocId);
 
   // Real-time listener dari Firestore Cloud untuk toko yang sedang login
@@ -1846,7 +2364,7 @@ function loadDefaultData() {
   saveState();
 }
 
-function saveState() {
+function saveState(options = {}) {
   const payload = {
     initialCash: state.initialCash,
     products: state.products,
@@ -1882,10 +2400,12 @@ function saveState() {
     } catch(e) {}
   }
 
-  // Simpan ke Firebase Firestore secara asinkron (hanya jika ada akun toko login)
-  if (typeof isFirebaseReady !== 'undefined' && isFirebaseReady && db && state.currentUser && state.currentUser.storeId && state.currentUser.role !== 'super_admin') {
+  // Simpan ke Firebase Firestore secara asinkron (termasuk akun utama di Mode Mandiri)
+  const canSyncFirestore = typeof isFirebaseReady !== 'undefined' && isFirebaseReady && db && state.currentUser &&
+    (state.currentUser.role === 'super_admin' ? STANDALONE_PRIVATE_MODE : !!state.currentUser.storeId);
+  if (canSyncFirestore) {
     setCloudStatus('syncing', 'Menyimpan...');
-    const storeDocId = state.currentUser.storeId;
+    const storeDocId = (state.currentUser.role === 'super_admin') ? 'store-humaira-main' : state.currentUser.storeId;
     db.collection('stores').doc(storeDocId).set({
       ...payload,
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -1897,6 +2417,10 @@ function saveState() {
       console.warn('Gagal sinkron Firestore:', err);
       setCloudStatus('offline', 'Tersimpan Lokal');
     });
+  }
+
+  if (options && options.syncCatalog) {
+    scheduleAutoCatalogSync();
   }
 }
 
@@ -2483,7 +3007,7 @@ function submitSaleTransaction() {
   }
 
   state.cart = [];
-  saveState();
+  saveState({ syncCatalog: true });
   renderAll();
 
   alert(`Penjualan berhasil disimpan! Laba kotor transaksi ini: ${formatRupiah(newTrx.grossProfit)}`);
@@ -2649,12 +3173,20 @@ function renderInventory(metrics) {
     }
 
     const lockedCapital = p.stock * p.costPrice;
+    const thumbHtml = (p.image && p.image.trim())
+      ? `<img src="${p.image}" class="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0">`
+      : `<div class="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-xs text-slate-400 shrink-0">📦</div>`;
 
     return `
       <tr class="hover:bg-slate-50 transition-colors">
         <td class="py-3 px-4">
-          <div class="font-bold text-slate-900 text-xs">${p.name}</div>
-          <div class="text-[10px] text-slate-400">Min. stok: ${p.minStock} ${p.unit} • Terjual ~${p.dailySalesAvg} ${p.unit}/hari</div>
+          <div class="flex items-center space-x-2.5">
+            ${thumbHtml}
+            <div>
+              <div class="font-bold text-slate-900 text-xs">${p.name}</div>
+              <div class="text-[10px] text-slate-400">Min. stok: ${p.minStock} ${p.unit} • Terjual ~${p.dailySalesAvg} ${p.unit}/hari</div>
+            </div>
+          </div>
         </td>
         <td class="py-3 px-4 text-slate-600">${p.category}</td>
         <td class="py-3 px-4 text-right text-slate-600">${formatRupiah(p.costPrice)}</td>
@@ -2723,6 +3255,10 @@ function openAddProductModal() {
     unitCustom.value = '';
   }
 
+  clearCatalogProductImage('new');
+  const descInp = document.getElementById('new-prod-desc');
+  if (descInp) descInp.value = '';
+
   document.getElementById('modal-add-product').classList.remove('hidden');
 }
 
@@ -2759,6 +3295,9 @@ function submitNewProduct() {
     return;
   }
 
+  const descEl = document.getElementById('new-prod-desc');
+  const desc = descEl ? descEl.value.trim() : '';
+
   state.products.push({
     id: 'prod-' + Date.now(),
     name,
@@ -2768,13 +3307,15 @@ function submitNewProduct() {
     stock,
     minStock,
     dailySalesAvg: 1,
-    unit
+    unit,
+    image: pendingNewProductImage || '',
+    desc
   });
 
   closeAddProductModal();
-  saveState();
+  saveState({ syncCatalog: true });
   renderAll();
-  alert(`✓ Produk "${name}" (${cat}) berhasil ditambahkan ke daftar barang!`);
+  alert(`✓ Produk "${name}" berhasil ditambahkan ke Kasir & otomatis dikirim ke Katalog Pembeli!`);
 }
 
 // ==================== FITUR EDIT & HAPUS PRODUK ====================
@@ -2837,6 +3378,14 @@ function openEditProductModal(productId) {
     }
   }
 
+  const editDescEl = document.getElementById('edit-prod-desc');
+  if (editDescEl) editDescEl.value = prod.desc || '';
+  const editFileEl = document.getElementById('edit-prod-img-file');
+  if (editFileEl) editFileEl.value = '';
+  const editUrlEl = document.getElementById('edit-prod-img-url');
+  if (editUrlEl) editUrlEl.value = (prod.image && !prod.image.startsWith('data:')) ? prod.image : '';
+  applyCatalogImagePreview('edit', prod.image || '');
+
   const modal = document.getElementById('modal-edit-product');
   if (modal) modal.classList.remove('hidden');
 }
@@ -2878,6 +3427,9 @@ function submitEditProduct() {
     unit = (unitCustom && unitCustom.value.trim()) ? unitCustom.value.trim() : 'pcs';
   }
 
+  const editDescEl = document.getElementById('edit-prod-desc');
+  const desc = editDescEl ? editDescEl.value.trim() : (state.products[prodIndex].desc || '');
+
   state.products[prodIndex] = {
     ...state.products[prodIndex],
     name,
@@ -2886,24 +3438,27 @@ function submitEditProduct() {
     costPrice: cost,
     sellPrice: sell,
     stock,
-    minStock
+    minStock,
+    image: pendingEditProductImage || '',
+    imageCleared: !pendingEditProductImage,
+    desc
   };
 
   closeEditProductModal();
-  saveState();
+  saveState({ syncCatalog: true });
   renderAll();
-  alert(`✓ Perubahan produk "${name}" berhasil disimpan!`);
+  alert(`✓ Perubahan produk "${name}" tersimpan & otomatis terupdate di Katalog Pembeli!`);
 }
 
 function deleteProduct(productId) {
   const prod = state.products.find(p => p.id === productId);
   if (!prod) return;
 
-  if (confirm(`Apakah Anda yakin ingin menghapus produk "${prod.name}" dari daftar stok?`)) {
+  if (confirm(`Apakah Anda yakin ingin menghapus produk "${prod.name}" dari daftar stok & katalog pembeli?`)) {
     state.products = state.products.filter(p => p.id !== productId);
-    saveState();
+    saveState({ syncCatalog: true });
     renderAll();
-    alert(`Produk "${prod.name}" telah dihapus.`);
+    alert(`Produk "${prod.name}" telah dihapus dari Kasir & Katalog Pembeli.`);
   }
 }
 window.openEditProductModal = openEditProductModal;
@@ -2966,7 +3521,7 @@ function submitRestock() {
   });
 
   closeRestockModal();
-  saveState();
+  saveState({ syncCatalog: true });
   renderAll();
   alert(`Stok ${prod.name} bertambah ${qty} ${prod.unit}. Kas keluar belanja barang ${formatRupiah(totalCost)} dicatat.`);
 }
@@ -3542,9 +4097,9 @@ function handleStoreLogoUpload(event) {
       } catch(err) {}
     }
 
-    saveState();
+    saveState({ syncCatalog: true });
     renderStoreProfile();
-    alert('✅ Foto / Logo toko berhasil diperbarui dari perangkat Anda!');
+    alert('✅ Foto / Logo toko berhasil diperbarui & disinkronkan ke Katalog Pembeli!');
   };
   reader.readAsDataURL(file);
 }
@@ -3566,9 +4121,9 @@ function saveStoreProfileSettings() {
   state.storeProfile.phone = phoneEl ? phoneEl.value.trim() : state.storeProfile.phone;
   state.storeProfile.address = addressEl ? addressEl.value.trim() : state.storeProfile.address;
 
-  saveState();
+  saveState({ syncCatalog: true });
   renderStoreProfile();
-  alert('✅ Profil toko berhasil diperbarui!');
+  alert('✅ Profil toko berhasil diperbarui & disinkronkan ke Katalog Pembeli!');
 }
 
 function handleChangePassword() {
