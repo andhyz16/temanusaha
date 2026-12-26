@@ -6,6 +6,8 @@
   <title>TemanUsaha - Sahabat Bisnis & Kasir Pintar UMKM Indonesia</title>
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS (xlsx) untuk Download Template, Export & Import Excel -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <!-- Google Font Plus Jakarta Sans -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -737,8 +739,21 @@
             <p class="text-xs text-slate-500">Mencegah kehabisan stok barang laku dan mencegah modal mati di barang slow moving</p>
           </div>
           
-          <div class="flex items-center space-x-2">
-            <button onclick="openAddProductModal()" class="text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-lg flex items-center space-x-1 shadow-sm">
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="downloadProductExcelTemplate()" title="Download template Excel kosong untuk input banyak barang sekaligus" class="text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 px-3 py-2 rounded-lg flex items-center space-x-1.5 whitespace-nowrap transition-colors">
+              <span>📥</span>
+              <span>Template Excel</span>
+            </button>
+            <button onclick="exportCurrentProductsToExcel()" title="Unduh seluruh data barang saat ini ke Excel untuk diedit cepat" class="text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 px-3 py-2 rounded-lg flex items-center space-x-1.5 whitespace-nowrap transition-colors">
+              <span>📊</span>
+              <span>Export</span>
+            </button>
+            <button onclick="triggerProductExcelImport()" title="Upload file Excel yang sudah diisi untuk langsung masuk ke Stok & Katalog" class="text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-lg flex items-center space-x-1.5 shadow-sm whitespace-nowrap transition-colors">
+              <span>📤</span>
+              <span>Import Excel</span>
+            </button>
+            <input type="file" id="excel-import-input" accept=".xlsx,.xls,.csv" onchange="handleProductExcelImport(event)" class="hidden">
+            <button onclick="openAddProductModal()" class="text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-lg flex items-center space-x-1 shadow-sm whitespace-nowrap transition-colors">
               <span>+</span>
               <span>Tambah Produk Baru</span>
             </button>
@@ -2191,6 +2206,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
   <script src="./src/firebase.js"></script>
   <!-- Embedded Application Logic -->
-  <script src="./src/app.js?v=20.6"></script>
+  <script src="./src/app.js?v=20.7"></script>
 </body>
 </html>

@@ -3897,6 +3897,271 @@ function toggleProductHiddenPos(productId) {
 }
 window.toggleProductHiddenPos = toggleProductHiddenPos;
 
+// ==================== TEMPLATE, EXPORT & IMPORT EXCEL PRODUK ====================
+function parseExcelRupiah(val) {
+  if (typeof val === 'number' && !isNaN(val)) return Math.round(val);
+  const digits = String(val || '').replace(/[^0-9-]/g, '');
+  const n = parseInt(digits, 10);
+  return isNaN(n) ? NaN : n;
+}
+
+function downloadProductExcelTemplate() {
+  if (typeof XLSX === 'undefined') {
+    alert('Pustaka Excel belum termuat. Pastikan koneksi internet aktif lalu refresh halaman.');
+    return;
+  }
+
+  const headers = [
+    'Nama Produk',
+    'Kategori',
+    'Satuan',
+    'Harga Modal',
+    'Harga Jual',
+    'Stok',
+    'Stok Minimal',
+    'Deskripsi',
+    'Sembunyikan'
+  ];
+
+  const sampleRows = [
+    ['Beras SPHP 5 Kg', 'Beras & Minyak', 'karung', 58000, 62500, 20, 5, 'Beras Bulog kualitas bagus, pulen', 'TIDAK'],
+    ['Minyakita Pouch 1 Liter', 'Beras & Minyak', 'pouch', 15000, 16500, 24, 6, 'Minyak goreng kemasan 1 liter', 'TIDAK'],
+    ['Rencana Produk Baru (Contoh)', 'Mie & Dapur', 'dus', 110000, 118000, 0, 2, 'Isi dengan YA di kolom Sembunyikan jika belum siap dijual', 'YA']
+  ];
+
+  const guideRows = [
+    ['PANDUAN PENGISIAN TEMPLATE PRODUK TEMANUSAHA'],
+    [''],
+    ['Kolom', 'Keterangan', 'Contoh'],
+    ['Nama Produk', 'WAJIB. Jika nama sama persis dengan barang yang sudah ada, data barang tersebut akan diperbarui otomatis.', 'Beras Pulen 5 Kg'],
+    ['Kategori', 'Contoh: Paket Hemat, Beras & Minyak, Telur & Gula, Mie & Dapur, Minuman, Kebutuhan Rumah', 'Beras & Minyak'],
+    ['Satuan', 'Contoh: pcs, kg, bungkus, botol, karung, dus, pouch, renceng, paket, kaleng', 'karung'],
+    ['Harga Modal', 'WAJIB. Angka harga beli/modal asli (rahasia, tidak tampil ke pembeli).', 58000],
+    ['Harga Jual', 'WAJIB. Angka harga jual yang tampil ke pembeli di TokoKilat.', 62500],
+    ['Stok', 'Jumlah stok saat ini (isi 0 jika belum ada stok fisik).', 20],
+    ['Stok Minimal', 'Batas peringatan stok kritis (kosong = otomatis 5).', 5],
+    ['Deskripsi', 'Opsional. Keterangan singkat yang tampil di katalog pembeli.', 'Beras pulen bebas kutu'],
+    ['Sembunyikan', 'Isi YA untuk menyembunyikan dari pembeli (stok tetap tersimpan). Kosong/TIDAK = langsung tampil.', 'TIDAK'],
+    [''],
+    ['TIP: Hapus 3 baris contoh di sheet "Input Produk" sebelum mengupload data asli Anda, lalu klik "Import Excel" di TemanUsaha.']
+  ];
+
+  const wb = XLSX.utils.book_new();
+  const wsInput = XLSX.utils.aoa_to_sheet([headers, ...sampleRows]);
+  wsInput['!cols'] = [
+    { wch: 30 }, { wch: 18 }, { wch: 12 }, { wch: 14 },
+    { wch: 14 }, { wch: 10 }, { wch: 14 }, { wch: 42 }, { wch: 13 }
+  ];
+  XLSX.utils.book_append_sheet(wb, wsInput, 'Input Produk');
+
+  const wsGuide = XLSX.utils.aoa_to_sheet(guideRows);
+  wsGuide['!cols'] = [{ wch: 18 }, { wch: 68 }, { wch: 22 }];
+  XLSX.utils.book_append_sheet(wb, wsGuide, 'Panduan');
+
+  XLSX.writeFile(wb, 'Template-Produk-TemanUsaha.xlsx');
+}
+
+function exportCurrentProductsToExcel() {
+  if (typeof XLSX === 'undefined') {
+    alert('Pustaka Excel belum termuat. Pastikan koneksi internet aktif lalu refresh halaman.');
+    return;
+  }
+  const products = state.products || [];
+  if (products.length === 0) {
+    alert('Belum ada data barang untuk di-export.');
+    return;
+  }
+
+  const headers = [
+    'Nama Produk',
+    'Kategori',
+    'Satuan',
+    'Harga Modal',
+    'Harga Jual',
+    'Stok',
+    'Stok Minimal',
+    'Deskripsi',
+    'Sembunyikan'
+  ];
+
+  const rows = products.map(p => [
+    p.name || '',
+    p.category || 'Sembako',
+    p.unit || 'pcs',
+    Number(p.costPrice) || 0,
+    Number(p.sellPrice) || 0,
+    Math.max(0, Number(p.stock) || 0),
+    Number(p.minStock) || 5,
+    p.desc || '',
+    p.isHidden ? 'YA' : 'TIDAK'
+  ]);
+
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+  ws['!cols'] = [
+    { wch: 36 }, { wch: 18 }, { wch: 12 }, { wch: 14 },
+    { wch: 14 }, { wch: 10 }, { wch: 14 }, { wch: 44 }, { wch: 13 }
+  ];
+  XLSX.utils.book_append_sheet(wb, ws, 'Input Produk');
+
+  const dateTag = new Date().toISOString().slice(0, 10);
+  XLSX.writeFile(wb, `Stok-Produk-TemanUsaha-${dateTag}.xlsx`);
+}
+
+function triggerProductExcelImport() {
+  if (typeof XLSX === 'undefined') {
+    alert('Pustaka Excel belum termuat. Pastikan koneksi internet aktif lalu refresh halaman.');
+    return;
+  }
+  const inp = document.getElementById('excel-import-input');
+  if (inp) {
+    inp.value = '';
+    inp.click();
+  }
+}
+
+function handleProductExcelImport(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = function(evt) {
+    try {
+      const data = new Uint8Array(evt.target.result);
+      const wb = XLSX.read(data, { type: 'array' });
+      const sheetName = wb.SheetNames.includes('Input Produk') ? 'Input Produk' : wb.SheetNames[0];
+      const ws = wb.Sheets[sheetName];
+      const rawRows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+
+      if (!rawRows || rawRows.length === 0) {
+        alert('File Excel kosong atau format kolom tidak sesuai. Gunakan tombol "Template Excel" sebagai acuan.');
+        return;
+      }
+
+      const pickVal = (obj, candidates) => {
+        const keys = Object.keys(obj);
+        for (const cand of candidates) {
+          const k = keys.find(key => key.trim().toLowerCase() === cand);
+          if (k !== undefined) return obj[k];
+        }
+        return '';
+      };
+
+      const parsedItems = [];
+      let skipped = 0;
+
+      rawRows.forEach(row => {
+        const name = String(pickVal(row, ['nama produk', 'nama barang', 'nama', 'produk']) || '').trim();
+        if (!name) return;
+
+        const cost = parseExcelRupiah(pickVal(row, ['harga modal', 'harga beli', 'modal', 'hpp']));
+        const sell = parseExcelRupiah(pickVal(row, ['harga jual', 'harga', 'jual']));
+
+        if (isNaN(cost) || isNaN(sell) || sell <= 0) {
+          skipped++;
+          return;
+        }
+
+        const category = String(pickVal(row, ['kategori', 'kategori etalase']) || '').trim() || 'Sembako';
+        const unit = String(pickVal(row, ['satuan', 'unit']) || '').trim() || 'pcs';
+        const stockRaw = parseExcelRupiah(pickVal(row, ['stok', 'jumlah stok', 'qty']));
+        const stock = isNaN(stockRaw) ? 0 : Math.max(0, stockRaw);
+        const minRaw = parseExcelRupiah(pickVal(row, ['stok minimal', 'minimal stok', 'min stok', 'batas minimal']));
+        const minStock = (isNaN(minRaw) || minRaw < 0) ? 5 : minRaw;
+        const desc = String(pickVal(row, ['deskripsi', 'keterangan', 'catatan']) || '').trim();
+        const hideRaw = String(pickVal(row, ['sembunyikan', 'hide', 'arsip', 'draft']) || '').trim().toLowerCase();
+        const isHidden = ['ya', 'yes', 'true', '1', 'sembunyi', 'hidden'].includes(hideRaw);
+
+        parsedItems.push({ name, category, unit, costPrice: Math.max(0, cost), sellPrice: sell, stock, minStock, desc, isHidden });
+      });
+
+      if (parsedItems.length === 0) {
+        alert('Tidak ada baris produk valid yang terbaca.\nPastikan kolom "Nama Produk", "Harga Modal", dan "Harga Jual" sudah diisi angka yang benar.');
+        return;
+      }
+
+      const existingMap = new Map();
+      (state.products || []).forEach((p, i) => {
+        if (p && p.name) existingMap.set(String(p.name).trim().toLowerCase(), i);
+      });
+
+      let newCount = 0;
+      let updateCount = 0;
+      parsedItems.forEach(item => {
+        if (existingMap.has(item.name.toLowerCase())) updateCount++;
+        else newCount++;
+      });
+
+      const skipNote = skipped > 0 ? `\n(${skipped} baris dilewati karena harga kosong/tidak valid)` : '';
+      const confirmed = confirm(
+        `Siap import ${parsedItems.length} produk dari Excel:\n` +
+        `• Produk baru ditambahkan: ${newCount}\n` +
+        `• Produk lama diperbarui: ${updateCount}${skipNote}\n\n` +
+        `Foto & pengaturan diskon/grosir produk lama tetap dipertahankan.\nLanjutkan import & sinkron ke Katalog Pembeli?`
+      );
+      if (!confirmed) return;
+
+      const catSet = new Set((state.customCategories || []).map(c => c.toLowerCase()));
+      if (!Array.isArray(state.customCategories)) state.customCategories = [];
+
+      parsedItems.forEach((item, idx) => {
+        if (item.category && !catSet.has(item.category.toLowerCase())) {
+          state.customCategories.push(item.category);
+          catSet.add(item.category.toLowerCase());
+        }
+
+        const key = item.name.toLowerCase();
+        if (existingMap.has(key)) {
+          const pos = existingMap.get(key);
+          const old = state.products[pos];
+          state.products[pos] = {
+            ...old,
+            name: item.name,
+            category: item.category,
+            unit: item.unit,
+            costPrice: item.costPrice,
+            sellPrice: item.sellPrice,
+            stock: item.stock,
+            minStock: item.minStock,
+            desc: item.desc || old.desc || '',
+            isHidden: item.isHidden
+          };
+        } else {
+          state.products.push({
+            id: 'prod-xls-' + Date.now() + '-' + idx,
+            name: item.name,
+            category: item.category,
+            unit: item.unit,
+            costPrice: item.costPrice,
+            sellPrice: item.sellPrice,
+            stock: item.stock,
+            minStock: item.minStock,
+            dailySalesAvg: 1,
+            isHidden: item.isHidden,
+            image: '',
+            desc: item.desc
+          });
+          existingMap.set(key, state.products.length - 1);
+        }
+      });
+
+      saveState({ syncCatalog: true });
+      renderAll();
+      alert(`✅ Import Excel selesai! ${newCount} produk baru & ${updateCount} produk diperbarui, dan otomatis disinkronkan ke Katalog Pembeli.`);
+    } catch (err) {
+      alert('Gagal membaca file Excel: ' + err.message);
+    } finally {
+      if (event.target) event.target.value = '';
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+window.downloadProductExcelTemplate = downloadProductExcelTemplate;
+window.exportCurrentProductsToExcel = exportCurrentProductsToExcel;
+window.triggerProductExcelImport = triggerProductExcelImport;
+window.handleProductExcelImport = handleProductExcelImport;
+
 function deleteProduct(productId) {
   const prod = state.products.find(p => p.id === productId);
   if (!prod) return;
