@@ -470,6 +470,7 @@ async function syncProductsToTokokuCatalog(showFeedback = false) {
         category: (p.category !== undefined) ? p.category : ((match && match.category) || ''),
         isBestSeller: p.isBestSeller !== undefined ? !!p.isBestSeller : !!(match && match.isBestSeller),
         isBundle: p.isBundle !== undefined ? !!p.isBundle : !!(match && match.isBundle),
+        isHidden: p.isHidden !== undefined ? !!p.isHidden : !!(match && match.isHidden),
         wholesaleMin: p.wholesaleMin || (match && match.wholesaleMin) || 0,
         wholesalePrice: p.wholesalePrice || (match && match.wholesalePrice) || 0,
         weight: p.weight || (match && match.weight) || 0,
@@ -604,6 +605,7 @@ async function pullFromTokokuCatalog(showFeedback = false) {
         minStock: existingLocal ? (existingLocal.minStock || 5) : 5,
         dailySalesAvg: existingLocal ? (existingLocal.dailySalesAvg || 1) : 1,
         unit: existingLocal ? (existingLocal.unit || 'pcs') : 'pcs',
+        isHidden: rp.isHidden !== undefined ? !!rp.isHidden : !!(existingLocal && existingLocal.isHidden),
         image: rp.image || (existingLocal ? existingLocal.image : ''),
         desc: rp.desc || (existingLocal ? existingLocal.desc : '')
       };
@@ -3494,12 +3496,13 @@ function submitPersonalDraw() {
 // ==================== TAB 3: MANAJEMEN STOK ====================
 function filterInventory(filter) {
   state.inventoryFilter = filter;
-  ['all', 'critical', 'slow', 'safe'].forEach(f => {
+  ['all', 'critical', 'slow', 'safe', 'hidden'].forEach(f => {
     const btn = document.getElementById(`inv-filter-${f}`);
+    if (!btn) return;
     if (f === filter) {
-      btn.className = 'px-3 py-1 rounded-full bg-slate-800 text-white';
+      btn.className = 'px-3 py-1 rounded-full bg-slate-800 text-white whitespace-nowrap';
     } else {
-      btn.className = 'px-3 py-1 rounded-full bg-white text-slate-700 border border-slate-200 hover:bg-slate-100';
+      btn.className = 'px-3 py-1 rounded-full bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 whitespace-nowrap';
     }
   });
   renderInventory(computeMetrics());
@@ -3530,10 +3533,13 @@ function renderInventory(metrics) {
   document.getElementById('inv-critical-count').innerText = `${metrics.criticalItems.length} Produk`;
   document.getElementById('inv-slow-count').innerText = `${metrics.slowItems.length} Produk`;
 
+  const hiddenCount = state.products.filter(p => !!p.isHidden).length;
   document.getElementById('count-all-prod').innerText = state.products.length;
   document.getElementById('count-crit-prod').innerText = metrics.criticalItems.length;
   document.getElementById('count-slow-prod').innerText = metrics.slowItems.length;
   document.getElementById('count-safe-prod').innerText = state.products.length - metrics.criticalItems.length - metrics.slowItems.length;
+  const hiddenCountEl = document.getElementById('count-hidden-prod');
+  if (hiddenCountEl) hiddenCountEl.innerText = hiddenCount;
 
   const tbody = document.getElementById('inventory-table-body');
   if (!tbody) return;
@@ -3542,6 +3548,7 @@ function renderInventory(metrics) {
     const isCrit = p.stock <= p.minStock || (p.dailySalesAvg > 0 && (p.stock / p.dailySalesAvg) <= 3);
     const isSlow = p.dailySalesAvg < 0.5 && p.stock >= p.minStock;
 
+    if (state.inventoryFilter === 'hidden') return !!p.isHidden;
     if (state.inventoryFilter === 'critical') return isCrit;
     if (state.inventoryFilter === 'slow') return isSlow;
     if (state.inventoryFilter === 'safe') return !isCrit && !isSlow;
@@ -3577,13 +3584,17 @@ function renderInventory(metrics) {
       mainTitle = mainTitle.slice(0, parenIdx).trim();
     }
 
+    const isHidden = !!p.isHidden;
     return `
-      <tr class="hover:bg-slate-50/80 transition-colors">
+      <tr class="${isHidden ? 'bg-slate-50/70 opacity-80' : ''} hover:bg-slate-50/80 transition-colors">
         <td class="py-3 px-4 max-w-[290px]">
           <div class="flex items-start space-x-3">
             ${thumbHtml}
             <div class="min-w-0">
-              <div class="font-extrabold text-slate-900 text-xs leading-snug">${mainTitle}</div>
+              <div class="flex items-center flex-wrap gap-1.5">
+                <span class="font-extrabold text-slate-900 text-xs leading-snug">${mainTitle}</span>
+                ${isHidden ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-white text-[9px] font-bold whitespace-nowrap">Disembunyikan</span>` : ''}
+              </div>
               ${subDetail ? `<div class="text-[11px] text-slate-500 font-medium leading-snug mt-0.5">${subDetail}</div>` : ''}
               <div class="text-[10px] text-slate-400 mt-0.5">Min. stok: ${p.minStock} ${p.unit} • Laku ~${p.dailySalesAvg} ${p.unit}/hr</div>
             </div>
@@ -3601,6 +3612,9 @@ function renderInventory(metrics) {
         <td class="py-3 px-3 text-right font-bold text-slate-800 whitespace-nowrap">${formatRupiah(lockedCapital)}</td>
         <td class="py-3 px-4 text-center whitespace-nowrap">
           <div class="inline-flex items-center gap-1">
+            <button onclick="toggleProductHiddenPos('${p.id}')" title="${isHidden ? 'Tampilkan ke katalog pembeli' : 'Sembunyikan dari katalog pembeli'}" class="px-2 py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${isHidden ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600' : 'bg-white hover:bg-slate-100 text-slate-600 border-slate-300'}">
+              ${isHidden ? '👁️' : '🙈'}
+            </button>
             <button onclick="openRestockModal('${p.id}')" title="Belanja barang / tambah stok" class="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[11px] font-bold shadow-sm transition-colors">
               + Belanja
             </button>
@@ -3692,6 +3706,8 @@ function openAddProductModal() {
   clearCatalogProductImage('new');
   const descInp = document.getElementById('new-prod-desc');
   if (descInp) descInp.value = '';
+  const newHiddenEl = document.getElementById('new-prod-hidden');
+  if (newHiddenEl) newHiddenEl.checked = false;
 
   document.getElementById('modal-add-product').classList.remove('hidden');
 }
@@ -3731,6 +3747,7 @@ function submitNewProduct() {
 
   const descEl = document.getElementById('new-prod-desc');
   const desc = descEl ? descEl.value.trim() : '';
+  const isHidden = !!document.getElementById('new-prod-hidden')?.checked;
 
   state.products.push({
     id: 'prod-' + Date.now(),
@@ -3742,6 +3759,7 @@ function submitNewProduct() {
     minStock,
     dailySalesAvg: 1,
     unit,
+    isHidden,
     image: pendingNewProductImage || '',
     desc
   });
@@ -3793,6 +3811,8 @@ function openEditProductModal(productId) {
 
   const editDescEl = document.getElementById('edit-prod-desc');
   if (editDescEl) editDescEl.value = prod.desc || '';
+  const editHiddenEl = document.getElementById('edit-prod-hidden');
+  if (editHiddenEl) editHiddenEl.checked = !!prod.isHidden;
   const editFileEl = document.getElementById('edit-prod-img-file');
   if (editFileEl) editFileEl.value = '';
   const editUrlEl = document.getElementById('edit-prod-img-url');
@@ -3842,6 +3862,7 @@ function submitEditProduct() {
 
   const editDescEl = document.getElementById('edit-prod-desc');
   const desc = editDescEl ? editDescEl.value.trim() : (state.products[prodIndex].desc || '');
+  const isHidden = !!document.getElementById('edit-prod-hidden')?.checked;
 
   state.products[prodIndex] = {
     ...state.products[prodIndex],
@@ -3852,6 +3873,7 @@ function submitEditProduct() {
     sellPrice: sell,
     stock,
     minStock,
+    isHidden,
     image: pendingEditProductImage || '',
     imageCleared: !pendingEditProductImage,
     desc
@@ -3862,6 +3884,15 @@ function submitEditProduct() {
   renderAll();
   alert(`✓ Perubahan produk "${name}" tersimpan & otomatis terupdate di Katalog Pembeli!`);
 }
+
+function toggleProductHiddenPos(productId) {
+  const prod = state.products.find(p => p.id === productId);
+  if (!prod) return;
+  prod.isHidden = !prod.isHidden;
+  saveState({ syncCatalog: true });
+  renderAll();
+}
+window.toggleProductHiddenPos = toggleProductHiddenPos;
 
 function deleteProduct(productId) {
   const prod = state.products.find(p => p.id === productId);
