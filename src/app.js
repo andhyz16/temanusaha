@@ -3562,18 +3562,18 @@ function renderInventory(metrics) {
 
     let statusPill = '';
     if (isCrit) {
-      statusPill = `<span class="inline-flex items-center whitespace-nowrap bg-amber-100 text-amber-900 border border-amber-300 font-bold px-2.5 py-0.5 rounded-full text-[10px]">⚠️ Sisa ${Math.round(daysRemaining*10)/10} hr</span>`;
+      statusPill = `<span class="inline-flex items-center whitespace-nowrap bg-amber-100 text-amber-900 border border-amber-300 font-bold px-2 py-0.5 rounded-full text-[10px]">⚠️ ~${Math.round(daysRemaining*10)/10} hr</span>`;
     } else if (isSlow) {
-      statusPill = `<span class="inline-flex items-center whitespace-nowrap bg-slate-200 text-slate-700 font-bold px-2.5 py-0.5 rounded-full text-[10px]">🐢 Menumpuk</span>`;
+      statusPill = `<span class="inline-flex items-center whitespace-nowrap bg-slate-200 text-slate-700 font-bold px-2 py-0.5 rounded-full text-[10px]">🐢 Lambat</span>`;
     } else {
-      statusPill = `<span class="inline-flex items-center whitespace-nowrap bg-emerald-100 text-emerald-800 font-bold px-2.5 py-0.5 rounded-full text-[10px]">✅ Aman (~${Math.round(daysRemaining)} hr)</span>`;
+      statusPill = `<span class="inline-flex items-center whitespace-nowrap bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full text-[10px]">✅ ~${Math.round(daysRemaining)} hr</span>`;
     }
 
     const lockedCapital = p.stock * p.costPrice;
     const visual = getPosProductEmoji(p);
     const thumbHtml = (p.image && p.image.trim())
-      ? `<img src="${p.image}" class="w-10 h-10 rounded-xl object-cover border border-slate-200 shrink-0">`
-      : `<div class="w-10 h-10 rounded-xl ${visual.cls} border flex items-center justify-center text-base shrink-0 select-none">${visual.emoji}</div>`;
+      ? `<img src="${p.image}" class="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0">`
+      : `<div class="w-9 h-9 rounded-lg ${visual.cls} border flex items-center justify-center text-sm shrink-0 select-none">${visual.emoji}</div>`;
 
     // Pisahkan judul utama & rincian isi dalam kurung "(...)" agar lebih rapi dibaca
     let mainTitle = p.name || '';
@@ -3587,44 +3587,44 @@ function renderInventory(metrics) {
     const isHidden = !!p.isHidden;
     return `
       <tr class="${isHidden ? 'bg-slate-50/70 opacity-80' : ''} hover:bg-slate-50/80 transition-colors">
-        <td class="py-3 px-3 text-center whitespace-nowrap">
-          <span class="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-slate-100 text-slate-600 font-extrabold text-[11px]">${idx + 1}</span>
+        <td class="py-2.5 px-2 text-center whitespace-nowrap">
+          <span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-slate-100 text-slate-600 font-extrabold text-[11px]">${idx + 1}</span>
         </td>
-        <td class="py-3 px-4 max-w-[290px]">
-          <div class="flex items-start space-x-3">
+        <td class="py-2.5 px-2.5 max-w-[260px]">
+          <div class="flex items-start space-x-2.5">
             ${thumbHtml}
             <div class="min-w-0">
-              <div class="flex items-center flex-wrap gap-1.5">
+              <div class="flex items-center flex-wrap gap-1">
                 <span class="font-extrabold text-slate-900 text-xs leading-snug">${mainTitle}</span>
-                ${isHidden ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-white text-[9px] font-bold whitespace-nowrap">Disembunyikan</span>` : ''}
+                ${isHidden ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-white text-[9px] font-bold whitespace-nowrap">Sembunyi</span>` : ''}
               </div>
-              ${subDetail ? `<div class="text-[11px] text-slate-500 font-medium leading-snug mt-0.5">${subDetail}</div>` : ''}
-              <div class="text-[10px] text-slate-400 mt-0.5">Min. stok: ${p.minStock} ${p.unit} • Laku ~${p.dailySalesAvg} ${p.unit}/hr</div>
+              ${subDetail ? `<div class="text-[10px] text-slate-500 font-medium leading-snug mt-0.5">${subDetail}</div>` : ''}
+              <div class="text-[10px] text-slate-400 mt-0.5 whitespace-nowrap">Min ${p.minStock} • ~${p.dailySalesAvg}/hr</div>
             </div>
           </div>
         </td>
-        <td class="py-3 px-3 whitespace-nowrap">
-          <span class="inline-block px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200/70 font-semibold text-[11px]">${p.category || 'Umum'}</span>
+        <td class="py-2.5 px-2 whitespace-nowrap">
+          <span class="inline-block px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200/70 font-semibold text-[10px]">${p.category || 'Umum'}</span>
         </td>
-        <td class="py-3 px-3 text-right text-slate-600 whitespace-nowrap font-semibold">${formatRupiah(p.costPrice)}</td>
-        <td class="py-3 px-3 text-right font-extrabold text-emerald-800 whitespace-nowrap">${formatRupiah(p.sellPrice)}</td>
-        <td class="py-3 px-3 text-center whitespace-nowrap font-extrabold text-xs ${isCrit ? 'text-amber-700' : 'text-slate-800'}">
-          ${p.stock} <span class="text-[10px] font-medium text-slate-500">${p.unit}</span>
+        <td class="py-2.5 px-2 text-right text-slate-600 whitespace-nowrap font-semibold text-[11px]">${formatRupiah(p.costPrice)}</td>
+        <td class="py-2.5 px-2 text-right font-extrabold text-emerald-800 whitespace-nowrap text-[11px]">${formatRupiah(p.sellPrice)}</td>
+        <td class="py-2.5 px-2 text-center whitespace-nowrap font-extrabold text-xs ${isCrit ? 'text-amber-700' : 'text-slate-800'}">
+          ${p.stock} <span class="text-[10px] font-normal text-slate-500">${p.unit}</span>
         </td>
-        <td class="py-3 px-3 text-center whitespace-nowrap">${statusPill}</td>
-        <td class="py-3 px-3 text-right font-bold text-slate-800 whitespace-nowrap">${formatRupiah(lockedCapital)}</td>
-        <td class="py-3 px-4 text-center whitespace-nowrap">
+        <td class="py-2.5 px-2 text-center whitespace-nowrap">${statusPill}</td>
+        <td class="py-2.5 px-2 text-right font-bold text-slate-800 whitespace-nowrap text-[11px]">${formatRupiah(lockedCapital)}</td>
+        <td class="py-2.5 px-3 text-center whitespace-nowrap">
           <div class="inline-flex items-center gap-1">
-            <button onclick="toggleProductHiddenPos('${p.id}')" title="${isHidden ? 'Tampilkan ke katalog pembeli' : 'Sembunyikan dari katalog pembeli'}" class="px-2 py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${isHidden ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600' : 'bg-white hover:bg-slate-100 text-slate-600 border-slate-300'}">
+            <button onclick="toggleProductHiddenPos('${p.id}')" title="${isHidden ? 'Tampilkan ke katalog pembeli' : 'Sembunyikan dari katalog pembeli'}" class="w-7 h-7 rounded-lg text-[11px] font-bold border inline-flex items-center justify-center transition-colors ${isHidden ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600' : 'bg-white hover:bg-slate-100 text-slate-600 border-slate-300'}">
               ${isHidden ? '👁️' : '🙈'}
             </button>
-            <button onclick="openRestockModal('${p.id}')" title="Belanja barang / tambah stok" class="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[11px] font-bold shadow-sm transition-colors">
-              + Belanja
+            <button onclick="openRestockModal('${p.id}')" title="Belanja barang / tambah stok" class="px-2 h-7 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[10px] font-extrabold shadow-sm inline-flex items-center transition-colors">
+              +Stok
             </button>
-            <button onclick="openEditProductModal('${p.id}')" title="Koreksi salah input / ubah harga & stok" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold border border-slate-300 transition-colors">
+            <button onclick="openEditProductModal('${p.id}')" title="Edit barang" class="px-2 h-7 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10px] font-bold border border-slate-300 inline-flex items-center transition-colors">
               ✏️ Edit
             </button>
-            <button onclick="deleteProduct('${p.id}')" title="Hapus produk ini" class="px-2 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-[11px] font-bold border border-red-200 transition-colors">
+            <button onclick="deleteProduct('${p.id}')" title="Hapus produk" class="w-7 h-7 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-[11px] font-bold border border-red-200 inline-flex items-center justify-center transition-colors">
               🗑️
             </button>
           </div>
