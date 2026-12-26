@@ -3919,13 +3919,14 @@ function downloadProductExcelTemplate() {
     'Harga Jual',
     'Stok',
     'Stok Minimal',
+    'Deskripsi',
     'Sembunyikan'
   ];
 
   const sampleRows = [
-    ['Beras SPHP 5 Kg', 'Beras & Minyak', 'karung', 58000, 62500, 20, 5, 'TIDAK'],
-    ['Minyakita Pouch 1 Liter', 'Beras & Minyak', 'pouch', 15000, 16500, 24, 6, 'TIDAK'],
-    ['Rencana Produk Baru (Contoh)', 'Mie & Dapur', 'dus', 110000, 118000, 0, 2, 'YA']
+    ['Beras SPHP 5 Kg', 'Beras & Minyak', 'karung', 58000, 62500, 20, 5, '', 'TIDAK'],
+    ['Minyakita Pouch 1 Liter', 'Beras & Minyak', 'pouch', 15000, 16500, 24, 6, '', 'TIDAK'],
+    ['Rencana Produk Baru (Contoh)', 'Mie & Dapur', 'dus', 110000, 118000, 0, 2, 'Opsional (boleh dikosongkan)', 'YA']
   ];
 
   const guideRows = [
@@ -3939,6 +3940,7 @@ function downloadProductExcelTemplate() {
     ['Harga Jual', 'WAJIB. Angka harga jual yang tampil ke pembeli di TokoKilat.', 62500],
     ['Stok', 'Jumlah stok saat ini (isi 0 jika belum ada stok fisik).', 20],
     ['Stok Minimal', 'Batas peringatan stok kritis (kosong = otomatis 5).', 5],
+    ['Deskripsi', 'OPSIONAL. Boleh dikosongkan saja jika tidak diperlukan.', ''],
     ['Sembunyikan', 'Isi YA untuk menyembunyikan dari pembeli (stok tetap tersimpan). Kosong/TIDAK = langsung tampil.', 'TIDAK'],
     [''],
     ['TIP: Hapus 3 baris contoh di sheet "Input Produk" sebelum mengupload data asli Anda, lalu klik "Import Excel" di TemanUsaha.']
@@ -3948,7 +3950,7 @@ function downloadProductExcelTemplate() {
   const wsInput = XLSX.utils.aoa_to_sheet([headers, ...sampleRows]);
   wsInput['!cols'] = [
     { wch: 30 }, { wch: 18 }, { wch: 12 }, { wch: 14 },
-    { wch: 14 }, { wch: 10 }, { wch: 14 }, { wch: 13 }
+    { wch: 14 }, { wch: 10 }, { wch: 14 }, { wch: 32 }, { wch: 13 }
   ];
   XLSX.utils.book_append_sheet(wb, wsInput, 'Input Produk');
 
@@ -3978,6 +3980,7 @@ function exportCurrentProductsToExcel() {
     'Harga Jual',
     'Stok',
     'Stok Minimal',
+    'Deskripsi',
     'Sembunyikan'
   ];
 
@@ -3989,6 +3992,7 @@ function exportCurrentProductsToExcel() {
     Number(p.sellPrice) || 0,
     Math.max(0, Number(p.stock) || 0),
     Number(p.minStock) || 5,
+    p.desc || '',
     p.isHidden ? 'YA' : 'TIDAK'
   ]);
 
@@ -3996,7 +4000,7 @@ function exportCurrentProductsToExcel() {
   const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
   ws['!cols'] = [
     { wch: 36 }, { wch: 18 }, { wch: 12 }, { wch: 14 },
-    { wch: 14 }, { wch: 10 }, { wch: 14 }, { wch: 13 }
+    { wch: 14 }, { wch: 10 }, { wch: 14 }, { wch: 40 }, { wch: 13 }
   ];
   XLSX.utils.book_append_sheet(wb, ws, 'Input Produk');
 
