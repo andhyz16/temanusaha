@@ -3555,7 +3555,7 @@ function renderInventory(metrics) {
     return true;
   });
 
-  tbody.innerHTML = filtered.map(p => {
+  tbody.innerHTML = filtered.map((p, idx) => {
     const daysRemaining = p.dailySalesAvg > 0 ? (p.stock / p.dailySalesAvg) : 999;
     const isCrit = p.stock <= p.minStock || daysRemaining <= 3;
     const isSlow = p.dailySalesAvg < 0.5 && p.stock >= p.minStock;
@@ -3587,6 +3587,9 @@ function renderInventory(metrics) {
     const isHidden = !!p.isHidden;
     return `
       <tr class="${isHidden ? 'bg-slate-50/70 opacity-80' : ''} hover:bg-slate-50/80 transition-colors">
+        <td class="py-3 px-3 text-center whitespace-nowrap">
+          <span class="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-slate-100 text-slate-600 font-extrabold text-[11px]">${idx + 1}</span>
+        </td>
         <td class="py-3 px-4 max-w-[290px]">
           <div class="flex items-start space-x-3">
             ${thumbHtml}
