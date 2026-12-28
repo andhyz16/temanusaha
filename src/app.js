@@ -3926,6 +3926,13 @@ function renderInventory(metrics) {
     }
 
     const isHidden = !!p.isHidden;
+    const isBundle = !!p.isBundle || String(p.category || '').toLowerCase() === 'paket hemat';
+    const bundleRecipeText = (Array.isArray(p.bundleItems) && p.bundleItems.length > 0)
+      ? 'Isi: ' + p.bundleItems.map(bi => {
+          const cp = state.products.find(x => x.id === bi.productId);
+          return cp ? `${bi.qty}× ${cp.name.split('(')[0].trim()}` : `${bi.qty}× (item)`;
+        }).join(', ')
+      : '';
     return `
       <tr class="${isHidden ? 'bg-slate-50/70 opacity-80' : ''} hover:bg-slate-50/80 transition-colors">
         <td class="py-2.5 px-2 text-center whitespace-nowrap">
@@ -3937,9 +3944,11 @@ function renderInventory(metrics) {
             <div class="min-w-0">
               <div class="flex items-center flex-wrap gap-1">
                 <span class="font-extrabold text-slate-900 text-xs leading-snug">${mainTitle}</span>
+                ${p.isBundle ? `<span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[9px] font-bold whitespace-nowrap">🎁 Paket</span>` : ''}
                 ${isHidden ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-white text-[9px] font-bold whitespace-nowrap">Sembunyi</span>` : ''}
               </div>
               ${subDetail ? `<div class="text-[10px] text-slate-500 font-medium leading-snug mt-0.5">${subDetail}</div>` : ''}
+              ${bundleRecipeText ? `<div class="text-[10px] text-purple-700 font-semibold leading-snug mt-0.5">${bundleRecipeText}</div>` : ''}
               <div class="text-[10px] text-slate-400 mt-0.5 whitespace-nowrap">Min ${p.minStock} • ~${p.dailySalesAvg}/hr</div>
             </div>
           </div>
@@ -3959,8 +3968,8 @@ function renderInventory(metrics) {
             <button onclick="toggleProductHiddenPos('${p.id}')" title="${isHidden ? 'Tampilkan ke katalog pembeli' : 'Sembunyikan dari katalog pembeli'}" class="w-7 h-7 rounded-lg text-[11px] font-bold border inline-flex items-center justify-center transition-colors ${isHidden ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600' : 'bg-white hover:bg-slate-100 text-slate-600 border-slate-300'}">
               ${isHidden ? '👁️' : '🙈'}
             </button>
-            <button onclick="openRestockModal('${p.id}')" title="Belanja barang / tambah stok" class="px-2 h-7 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[10px] font-extrabold shadow-sm inline-flex items-center transition-colors">
-              +Stok
+            <button onclick="${isBundle ? `openBundleModal('${p.id}')` : `openRestockModal('${p.id}')`}" title="${isBundle ? 'Rakit / bongkar paket dari stok satuan (tanpa potong kas lagi)' : 'Belanja barang / tambah stok'}" class="px-2 h-7 ${isBundle ? 'bg-purple-600 hover:bg-purple-700' : 'bg-amber-500 hover:bg-amber-600'} text-white rounded-lg text-[10px] font-extrabold shadow-sm inline-flex items-center transition-colors">
+              ${isBundle ? '🎁 Rakit' : '+Stok'}
             </button>
             <button onclick="openEditProductModal('${p.id}')" title="Edit barang" class="px-2 h-7 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10px] font-bold border border-slate-300 inline-flex items-center transition-colors">
               ✏️ Edit
@@ -4311,6 +4320,292 @@ function syncInventoryValueToExpenseStock() {
   alert(`✓ Belanja barang ${formatRupiah(diff)} berhasil dicatat dan langsung memotong Sisa Kas di Laci!`);
 }
 window.syncInventoryValueToExpenseStock = syncInventoryValueToExpenseStock;
+
+// ==================== FITUR RAKIT / BONGKAR PAKET (BUNDLING) ====================
+let bundleDraftComponents = [];
+
+function getNonBundleProducts(excludeId) {
+  return (state.products || []).filter(p => !p.isBundle && p.id !== excludeId);
+}
+
+function openBundleModal(targetProductId) {
+  const modal = document.getElementById('modal-bundle-builder');
+  const selectEl = document.getElementById('bundle-target-select');
+  if (!modal || !selectEl) return;
+
+  const candidateBundles = (state.products || []).filter(p => p.isBundle || String(p.category || '').toLowerCase() === 'paket hemat');
+  selectEl.innerHTML = `<option value="__new__">+ Buat Paket Baru</option>` +
+    candidateBundles.map(p => `<option value="${p.id}">${p.name} (Stok: ${p.stock} ${p.unit || 'paket'})</option>`).join('');
+
+  selectEl.value = (targetProductId && candidateBundles.some(p => p.id === targetProductId)) ? targetProductId : '__new__';
+  document.getElementById('bundle-qty-input').value = 1;
+  handleBundleTargetChange();
+  modal.classList.remove('hidden');
+}
+
+function closeBundleModal() {
+  const modal = document.getElementById('modal-bundle-builder');
+  if (modal) modal.classList.add('hidden');
+}
+
+function handleBundleTargetChange() {
+  const selectEl = document.getElementById('bundle-target-select');
+  const targetId = selectEl ? selectEl.value : '__new__';
+  const unbundleBtn = document.getElementById('bundle-unbundle-btn');
+  const nameEl = document.getElementById('bundle-name-input');
+  const sellEl = document.getElementById('bundle-sell-price');
+  const catEl = document.getElementById('bundle-category');
+
+  if (targetId === '__new__') {
+    if (nameEl) { nameEl.value = ''; nameEl.disabled = false; }
+    if (sellEl) sellEl.value = '';
+    if (catEl) { catEl.value = 'Paket Hemat'; catEl.disabled = false; }
+    if (unbundleBtn) unbundleBtn.classList.add('hidden');
+    const available = getNonBundleProducts('');
+    bundleDraftComponents = available.length > 0 ? [{ productId: available[0].id, qty: 1 }] : [];
+  } else {
+    const prod = state.products.find(p => p.id === targetId);
+    if (!prod) return;
+    if (nameEl) { nameEl.value = prod.name; nameEl.disabled = true; }
+    if (sellEl) sellEl.value = prod.sellPrice || 0;
+    if (catEl) { catEl.value = prod.category || 'Paket Hemat'; catEl.disabled = true; }
+    if (unbundleBtn) {
+      if (prod.isBundle && Array.isArray(prod.bundleItems) && prod.bundleItems.length > 0 && (Number(prod.stock) || 0) > 0) {
+        unbundleBtn.classList.remove('hidden');
+      } else {
+        unbundleBtn.classList.add('hidden');
+      }
+    }
+    if (Array.isArray(prod.bundleItems) && prod.bundleItems.length > 0) {
+      bundleDraftComponents = JSON.parse(JSON.stringify(prod.bundleItems));
+    } else {
+      const available = getNonBundleProducts(prod.id);
+      bundleDraftComponents = available.length > 0 ? [{ productId: available[0].id, qty: 1 }] : [];
+    }
+  }
+  renderBundleComponents();
+}
+
+function addBundleComponentRow() {
+  const selectEl = document.getElementById('bundle-target-select');
+  const excludeId = selectEl && selectEl.value !== '__new__' ? selectEl.value : '';
+  const available = getNonBundleProducts(excludeId);
+  if (available.length === 0) {
+    alert('Belum ada produk satuan yang bisa dimasukkan ke paket.');
+    return;
+  }
+  const unused = available.find(p => !bundleDraftComponents.some(c => c.productId === p.id)) || available[0];
+  bundleDraftComponents.push({ productId: unused.id, qty: 1 });
+  renderBundleComponents();
+}
+
+function removeBundleComponentRow(idx) {
+  bundleDraftComponents.splice(idx, 1);
+  renderBundleComponents();
+}
+
+function updateBundleComponent(idx, field, val) {
+  if (!bundleDraftComponents[idx]) return;
+  if (field === 'productId') {
+    bundleDraftComponents[idx].productId = val;
+  } else {
+    const q = parseInt(val, 10);
+    bundleDraftComponents[idx].qty = Number.isNaN(q) || q < 1 ? 1 : q;
+  }
+  recalcBundleSummary();
+}
+
+function renderBundleComponents() {
+  const container = document.getElementById('bundle-components-container');
+  if (!container) return;
+  const selectEl = document.getElementById('bundle-target-select');
+  const excludeId = selectEl && selectEl.value !== '__new__' ? selectEl.value : '';
+  const available = getNonBundleProducts(excludeId);
+
+  if (available.length === 0) {
+    container.innerHTML = `<div class="p-3 text-center text-slate-400 border border-dashed border-slate-200 rounded-xl">Tambahkan dulu produk satuan (beras, minyak, gula dll) sebelum merakit paket.</div>`;
+    recalcBundleSummary();
+    return;
+  }
+
+  if (bundleDraftComponents.length === 0) {
+    container.innerHTML = `<div class="p-3 text-center text-slate-400 border border-dashed border-slate-200 rounded-xl">Belum ada barang dipilih. Klik "+ Tambah Barang".</div>`;
+    recalcBundleSummary();
+    return;
+  }
+
+  container.innerHTML = bundleDraftComponents.map((c, idx) => `
+    <div class="flex items-center gap-2 min-w-0 p-2 bg-slate-50 border border-slate-200 rounded-xl">
+      <select onchange="updateBundleComponent(${idx}, 'productId', this.value)" class="flex-1 min-w-0 border border-slate-200 bg-white rounded-lg px-2 py-1.5 text-[11px] font-semibold truncate">
+        ${available.map(p => `<option value="${p.id}" ${p.id === c.productId ? 'selected' : ''}>${p.name} (Stok: ${p.stock} ${p.unit} • ${formatRupiah(p.costPrice)})</option>`).join('')}
+      </select>
+      <div class="w-16 shrink-0">
+        <input type="number" min="1" value="${c.qty}" oninput="updateBundleComponent(${idx}, 'qty', this.value)" title="Jumlah per 1 paket" class="w-full border border-slate-200 bg-white rounded-lg px-2 py-1.5 text-[11px] font-bold text-center">
+      </div>
+      <button type="button" onclick="removeBundleComponentRow(${idx})" class="w-7 h-7 shrink-0 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 font-bold text-xs">×</button>
+    </div>
+  `).join('');
+
+  recalcBundleSummary();
+}
+
+function recalcBundleSummary() {
+  const buildQty = Math.max(1, parseInt(document.getElementById('bundle-qty-input')?.value, 10) || 1);
+  const sellPrice = parseInt(document.getElementById('bundle-sell-price')?.value, 10) || 0;
+  const unitCostEl = document.getElementById('bundle-unit-cost');
+  const box = document.getElementById('bundle-summary-box');
+  if (!box) return;
+
+  let unitCost = 0;
+  const warnings = [];
+  const lines = [];
+
+  bundleDraftComponents.forEach(c => {
+    const prod = state.products.find(p => p.id === c.productId);
+    if (!prod) return;
+    const needed = (Number(c.qty) || 1) * buildQty;
+    unitCost += (Number(prod.costPrice) || 0) * (Number(c.qty) || 1);
+    const short = (Number(prod.stock) || 0) < needed;
+    if (short) warnings.push(`${prod.name.split('(')[0].trim()} kurang (butuh ${needed}, sisa ${prod.stock})`);
+    lines.push(`• ${prod.name.split('(')[0].trim()}: −${needed} ${prod.unit} (sisa nanti: ${Math.max(0, (Number(prod.stock) || 0) - needed)})`);
+  });
+
+  if (unitCostEl) unitCostEl.innerText = formatRupiah(unitCost);
+
+  const totalMargin = sellPrice > 0 ? sellPrice - unitCost : 0;
+  let html = '';
+  if (lines.length === 0) {
+    html = 'Pilih barang penyusun paket di atas.';
+  } else {
+    html += `<div><strong>Pengurangan stok untuk ${buildQty} paket:</strong></div>`;
+    html += lines.join('<br>');
+    if (sellPrice > 0) {
+      html += `<div class="pt-1 mt-1 border-t border-purple-200/70">Estimasi untung per paket: <strong class="${totalMargin >= 0 ? 'text-emerald-700' : 'text-red-600'}">${formatRupiah(totalMargin)}</strong></div>`;
+    }
+    if (warnings.length > 0) {
+      html += `<div class="pt-1 text-red-600 font-bold">⚠️ Stok tidak cukup: ${warnings.join('; ')}</div>`;
+    }
+    box.className = warnings.length > 0
+      ? 'p-3 rounded-xl bg-red-50 border border-red-200 text-[11px] text-red-900 space-y-0.5'
+      : 'p-3 rounded-xl bg-purple-50/70 border border-purple-200 text-[11px] text-purple-950 space-y-0.5';
+  }
+  box.innerHTML = html;
+}
+
+function submitBuildBundle() {
+  const selectEl = document.getElementById('bundle-target-select');
+  const targetId = selectEl ? selectEl.value : '__new__';
+  const buildQty = parseInt(document.getElementById('bundle-qty-input')?.value, 10) || 0;
+  const sellPrice = parseInt(document.getElementById('bundle-sell-price')?.value, 10) || 0;
+  const name = (document.getElementById('bundle-name-input')?.value || '').trim();
+  const category = (document.getElementById('bundle-category')?.value || 'Paket Hemat').trim() || 'Paket Hemat';
+
+  if (buildQty < 1) { alert('Masukkan jumlah paket minimal 1.'); return; }
+  if (bundleDraftComponents.length === 0) { alert('Pilih minimal 1 barang penyusun paket.'); return; }
+  if (targetId === '__new__' && (!name || sellPrice <= 0)) {
+    alert('Isi nama paket baru dan harga jual paket!');
+    return;
+  }
+
+  // Validasi gabungan stok (kalau barang sama muncul 2 baris)
+  const requiredMap = new Map();
+  let unitCost = 0;
+  for (const c of bundleDraftComponents) {
+    const prod = state.products.find(p => p.id === c.productId);
+    if (!prod) continue;
+    const perPkg = Math.max(1, Number(c.qty) || 1);
+    unitCost += (Number(prod.costPrice) || 0) * perPkg;
+    requiredMap.set(prod.id, (requiredMap.get(prod.id) || 0) + perPkg * buildQty);
+  }
+  for (const [pid, reqQty] of requiredMap.entries()) {
+    const prod = state.products.find(p => p.id === pid);
+    if ((Number(prod.stock) || 0) < reqQty) {
+      alert(`Stok "${prod.name}" tidak cukup! Butuh ${reqQty} ${prod.unit}, sisa ${prod.stock} ${prod.unit}.`);
+      return;
+    }
+  }
+
+  // Kurangi stok komponen (tanpa memotong kas lagi!)
+  for (const [pid, reqQty] of requiredMap.entries()) {
+    const prod = state.products.find(p => p.id === pid);
+    if (prod) prod.stock = Math.max(0, (Number(prod.stock) || 0) - reqQty);
+  }
+
+  const normalizedItems = [];
+  for (const [pid, reqQty] of requiredMap.entries()) {
+    normalizedItems.push({ productId: pid, qty: Math.round(reqQty / buildQty) });
+  }
+
+  if (targetId === '__new__') {
+    state.products.push({
+      id: 'prod-pkg-' + Date.now(),
+      name,
+      category,
+      unit: 'paket',
+      costPrice: unitCost,
+      sellPrice,
+      stock: buildQty,
+      minStock: 2,
+      dailySalesAvg: 1,
+      isHidden: false,
+      isBundle: true,
+      bundleItems: normalizedItems,
+      image: '',
+      desc: normalizedItems.map(bi => {
+        const cp = state.products.find(x => x.id === bi.productId);
+        return cp ? `${bi.qty} ${cp.unit} ${cp.name.split('(')[0].trim()}` : '';
+      }).filter(Boolean).join(' + ')
+    });
+  } else {
+    const prod = state.products.find(p => p.id === targetId);
+    if (prod) {
+      prod.stock = (Number(prod.stock) || 0) + buildQty;
+      prod.costPrice = unitCost;
+      if (sellPrice > 0) prod.sellPrice = sellPrice;
+      prod.isBundle = true;
+      prod.bundleItems = normalizedItems;
+    }
+  }
+
+  closeBundleModal();
+  saveState({ syncCatalog: true });
+  renderAll();
+  alert(`🎁 Berhasil merakit ${buildQty} paket! Stok barang satuan otomatis dikurangi & kas tidak terpotong dua kali.`);
+}
+
+function submitUnbundle() {
+  const targetId = document.getElementById('bundle-target-select')?.value;
+  if (!targetId || targetId === '__new__') return;
+  const prod = state.products.find(p => p.id === targetId);
+  if (!prod || !Array.isArray(prod.bundleItems) || prod.bundleItems.length === 0) return;
+  const qty = parseInt(document.getElementById('bundle-qty-input')?.value, 10) || 1;
+  if (qty < 1 || qty > (Number(prod.stock) || 0)) {
+    alert(`Jumlah bongkar maksimal ${prod.stock} paket.`);
+    return;
+  }
+  if (!confirm(`Bongkar ${qty} "${prod.name}" dan kembalikan isinya ke stok barang satuan?`)) return;
+
+  prod.stock -= qty;
+  prod.bundleItems.forEach(bi => {
+    const comp = state.products.find(x => x.id === bi.productId);
+    if (comp) comp.stock = (Number(comp.stock) || 0) + (Number(bi.qty) || 1) * qty;
+  });
+
+  closeBundleModal();
+  saveState({ syncCatalog: true });
+  renderAll();
+  alert(`↩️ ${qty} paket berhasil dibongkar & dikembalikan ke stok barang satuan!`);
+}
+
+window.openBundleModal = openBundleModal;
+window.closeBundleModal = closeBundleModal;
+window.handleBundleTargetChange = handleBundleTargetChange;
+window.addBundleComponentRow = addBundleComponentRow;
+window.removeBundleComponentRow = removeBundleComponentRow;
+window.updateBundleComponent = updateBundleComponent;
+window.recalcBundleSummary = recalcBundleSummary;
+window.submitBuildBundle = submitBuildBundle;
+window.submitUnbundle = submitUnbundle;
 
 function toggleProductHiddenPos(productId) {
   const prod = state.products.find(p => p.id === productId);
