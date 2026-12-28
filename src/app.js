@@ -3000,7 +3000,8 @@ function renderDashboard(metrics) {
   document.getElementById('metric-cash-in-hand').innerText = formatRupiah(metrics.cashInHand);
   const cashBreakdownEl = document.getElementById('metric-cash-breakdown');
   if (cashBreakdownEl) {
-    cashBreakdownEl.innerText = `Kas awal: ${formatRupiah(state.initialCash)} • Klik "Atur" untuk ubah`;
+    const flowInfo = getCashFlowBreakdown();
+    cashBreakdownEl.innerText = `Modal ${formatRupiah(state.initialCash || 0)} − Belanja ${formatRupiah(flowInfo.totalStock)} − Biaya ${formatRupiah(flowInfo.totalOps)} + Tunai ${formatRupiah(flowInfo.cashSales)}`;
   }
   document.getElementById('metric-locked-fund').innerText = formatRupiah(metrics.lockedRestockFund);
   document.getElementById('metric-safe-draw').innerText = formatRupiah(metrics.safePersonalAllowance);
@@ -3121,24 +3122,104 @@ function renderDashboard(metrics) {
   briefContainer.innerHTML = briefHtml;
 
   // 4. Detail Bar
+  const flowBreakdown = getCashFlowBreakdown();
+  const detailInitEl = document.getElementById('detail-initial-cash');
+  if (detailInitEl) detailInitEl.innerText = formatRupiah(state.initialCash || 0);
+  const detailStockEl = document.getElementById('detail-total-stock');
+  if (detailStockEl) detailStockEl.innerText = formatRupiah(flowBreakdown.totalStock);
+  const detailCashEl = document.getElementById('detail-cash-in-hand');
+  if (detailCashEl) detailCashEl.innerText = formatRupiah(metrics.cashInHand);
+
   document.getElementById('detail-total-sales').innerText = formatRupiah(metrics.totalSales);
   document.getElementById('detail-sales-split').innerText = `${formatRupiah(metrics.cashSales)} Tunai / ${formatRupiah(metrics.debtSales)} Bon`;
-  document.getElementById('detail-total-hpp').innerText = formatRupiah(metrics.totalHPP);
-  document.getElementById('detail-gross-profit').innerText = formatRupiah(metrics.grossProfit);
+  document.getElementById('detail-total-hpp').innerText = `HPP: ${formatRupiah(metrics.totalHPP)}`;
+  document.getElementById('detail-gross-profit').innerText = `Laba kotor: ${formatRupiah(metrics.grossProfit)}`;
   
   const marginPct = metrics.totalSales > 0 ? Math.round((metrics.grossProfit / metrics.totalSales) * 100) : 0;
-  document.getElementById('detail-gross-margin').innerText = `Margin Kotor: ${marginPct}%`;
+  document.getElementById('detail-gross-margin').innerText = `Margin: ${marginPct}%`;
   document.getElementById('detail-total-ops').innerText = formatRupiah(metrics.totalOpsExpenses);
   document.getElementById('detail-net-profit').innerText = formatRupiah(metrics.netProfit);
 
-  // 5. Tabel Transaksi Terakhir
+  // 5. Tabel Transaksi Terakhir (dengan filter tab Semua / Omzet / Belanja / Pengeluaran / Prive)
+  renderDashboardTransactionsTable();
+}
+
+let dashboardTxFilter = 'all';
+
+function setDashboardTxFilter(filter) {
+  dashboardTxFilter = filter || 'all';
+  renderDashboardTransactionsTable();
+}
+
+function renderDashboardTransactionsTable() {
+  const allTx = state.transactions || [];
+  const counts = {
+    all: allTx.length,
+    sale: allTx.filter(t => t.type === 'sale').length,
+    expense_stock: allTx.filter(t => t.type === 'expense_stock').length,
+    expense_ops: allTx.filter(t => t.type === 'expense_ops').length,
+    personal_draw: allTx.filter(t => t.type === 'personal_draw').length
+  };
+
+  const countMap = [
+    ['tx-count-all', counts.all],
+    ['tx-count-sale', counts.sale],
+    ['tx-count-stock', counts.expense_stock],
+    ['tx-count-ops', counts.expense_ops],
+    ['tx-count-draw', counts.personal_draw]
+  ];
+  countMap.forEach(([id, val]) => {
+    const el = document.getElementById(id);
+    if (el) el.innerText = val;
+  });
+
+  const activeStyles = {
+    all: 'px-3 py-1.5 rounded-full font-bold bg-slate-900 text-white transition-colors',
+    sale: 'px-3 py-1.5 rounded-full font-bold bg-emerald-600 text-white transition-colors',
+    expense_stock: 'px-3 py-1.5 rounded-full font-bold bg-amber-600 text-white transition-colors',
+    expense_ops: 'px-3 py-1.5 rounded-full font-bold bg-red-600 text-white transition-colors',
+    personal_draw: 'px-3 py-1.5 rounded-full font-bold bg-purple-600 text-white transition-colors'
+  };
+  const idleClass = 'px-3 py-1.5 rounded-full font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors';
+
+  ['all', 'sale', 'expense_stock', 'expense_ops', 'personal_draw'].forEach(key => {
+    const btn = document.getElementById(`tx-tab-${key}`);
+    if (btn) btn.className = dashboardTxFilter === key ? activeStyles[key] : idleClass;
+  });
+
+  const filtered = dashboardTxFilter === 'all'
+    ? allTx
+    : allTx.filter(t => t.type === dashboardTxFilter);
+
+  const summaryEl = document.getElementById('tx-filter-summary');
+  if (summaryEl) {
+    const sumNominal = filtered.reduce((acc, t) => acc + (Number(t.totalAmount) || 0), 0);
+    const labelMap = {
+      all: 'Total transaksi',
+      sale: 'Total omzet',
+      expense_stock: 'Total belanja barang',
+      expense_ops: 'Total pengeluaran',
+      personal_draw: 'Total uang pribadi'
+    };
+    summaryEl.innerText = `${labelMap[dashboardTxFilter] || 'Total'}: ${formatRupiah(sumNominal)}`;
+  }
+
   const tbody = document.getElementById('transactions-table-body');
-  if (state.transactions.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-slate-400">Belum ada transaksi tercatat hari ini.</td></tr>`;
+  if (!tbody) return;
+
+  if (filtered.length === 0) {
+    const emptyMsg = {
+      all: 'Belum ada transaksi tercatat.',
+      sale: 'Belum ada omzet penjualan tercatat. Klik "+ Catat Penjualan" saat ada barang laku.',
+      expense_stock: 'Belum ada belanja barang tercatat. Tambah stok di menu Stok & Belanja Barang.',
+      expense_ops: 'Belum ada pengeluaran operasional (bensin, plastik, listrik dll). Klik "+ Catat Pengeluaran".',
+      personal_draw: 'Belum ada pengambilan uang pribadi (prive).'
+    };
+    tbody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-slate-400">${emptyMsg[dashboardTxFilter] || 'Tidak ada data.'}</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = state.transactions.slice().reverse().map(t => {
+  tbody.innerHTML = filtered.slice().reverse().map(t => {
     let typeBadge = '';
     let profitBadge = '';
     let desc = '';
@@ -3148,9 +3229,9 @@ function renderDashboard(metrics) {
       profitBadge = `<span class="text-emerald-600 font-bold">+${formatRupiah(t.grossProfit)} (Laba)</span>`;
       desc = (t.items || []).map(i => `${i.name} (${i.qty})`).join(', ') + ` • <em>${t.customer}</em>`;
     } else if (t.type === 'expense_ops') {
-      typeBadge = `<span class="bg-slate-200 text-slate-800 px-2 py-0.5 rounded-full font-bold text-[10px]">Operasional</span>`;
+      typeBadge = `<span class="bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-bold text-[10px]">Pengeluaran</span>`;
       profitBadge = `<span class="text-red-500 font-semibold">-${formatRupiah(t.totalAmount)} (Biaya)</span>`;
-      desc = `${t.description} (${t.category})`;
+      desc = `${t.description} (${t.category || 'Operasional'})`;
     } else if (t.type === 'personal_draw') {
       typeBadge = `<span class="bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full font-bold text-[10px]">Uang Pribadi</span>`;
       profitBadge = `<span class="text-purple-600 font-semibold">-${formatRupiah(t.totalAmount)} (Prive)</span>`;
@@ -6400,7 +6481,9 @@ function redeemActivationPin() {
 }
 
 // Export fungsi global ke window agar dapat dipanggil dari HTML onclick / onchange
-function getNetCashFlowFromTransactions() {
+let cashModalMode = 'initial';
+
+function getCashFlowBreakdown() {
   let cashSales = 0;
   let totalOps = 0;
   let totalStock = 0;
@@ -6411,26 +6494,95 @@ function getNetCashFlowFromTransactions() {
     else if (t.type === 'expense_stock') totalStock += Number(t.totalAmount) || 0;
     else if (t.type === 'personal_draw') totalDraw += Number(t.totalAmount) || 0;
   });
-  return cashSales - totalOps - totalStock - totalDraw;
+  return {
+    cashSales,
+    totalOps,
+    totalStock,
+    totalDraw,
+    netFlow: cashSales - totalOps - totalStock - totalDraw
+  };
 }
 
-function openCashModal() {
+function getNetCashFlowFromTransactions() {
+  return getCashFlowBreakdown().netFlow;
+}
+
+function setCashModalMode(mode) {
+  cashModalMode = mode === 'actual' ? 'actual' : 'initial';
+  const btnInit = document.getElementById('cash-mode-initial');
+  const btnActual = document.getElementById('cash-mode-actual');
+  const labelEl = document.getElementById('cash-modal-input-label');
+  const inputEl = document.getElementById('cash-modal-target-input');
+  const quickWrap = document.getElementById('cash-quick-buttons');
+
+  const flow = getCashFlowBreakdown();
+  const currentCash = (Number(state.initialCash) || 0) + flow.netFlow;
+
+  if (btnInit && btnActual) {
+    if (cashModalMode === 'initial') {
+      btnInit.className = 'py-2 rounded-lg bg-white text-emerald-700 shadow-sm transition-all';
+      btnActual.className = 'py-2 rounded-lg text-slate-600 hover:text-slate-900 transition-all';
+    } else {
+      btnActual.className = 'py-2 rounded-lg bg-white text-emerald-700 shadow-sm transition-all';
+      btnInit.className = 'py-2 rounded-lg text-slate-600 hover:text-slate-900 transition-all';
+    }
+  }
+
+  if (labelEl) {
+    labelEl.innerText = cashModalMode === 'initial'
+      ? 'Masukkan Modal Awal Anda (Rp):'
+      : 'Uang Tunai Asli di Laci Sekarang (Rp):';
+  }
+  if (inputEl) {
+    inputEl.value = cashModalMode === 'initial'
+      ? Math.max(0, Math.round(Number(state.initialCash) || 0))
+      : Math.max(0, Math.round(currentCash));
+  }
+  if (quickWrap) {
+    if (cashModalMode === 'initial') {
+      quickWrap.innerHTML = [
+        [0, 'Rp 0'],
+        [1000000, 'Rp 1 Jt'],
+        [5000000, 'Rp 5 Jt'],
+        [10000000, 'Rp 10 Jt'],
+        [15000000, 'Rp 15 Jt'],
+        [20000000, 'Rp 20 Jt']
+      ].map(([v, lbl]) => `<button type="button" onclick="setCashQuickAmount(${v})" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">${lbl}</button>`).join('');
+    } else {
+      quickWrap.innerHTML = [
+        [0, 'Rp 0'],
+        [100000, 'Rp 100rb'],
+        [500000, 'Rp 500rb'],
+        [1000000, 'Rp 1 Jt'],
+        [2000000, 'Rp 2 Jt'],
+        [5000000, 'Rp 5 Jt']
+      ].map(([v, lbl]) => `<button type="button" onclick="setCashQuickAmount(${v})" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">${lbl}</button>`).join('');
+    }
+  }
+  previewCashAdjustment();
+}
+
+function openCashModal(mode) {
   const modal = document.getElementById('modal-edit-cash');
   if (!modal) return;
-  const netFlow = getNetCashFlowFromTransactions();
-  const currentCash = (Number(state.initialCash) || 0) + netFlow;
+  const flow = getCashFlowBreakdown();
+  const currentCash = (Number(state.initialCash) || 0) + flow.netFlow;
 
   const initEl = document.getElementById('cash-modal-initial');
-  const flowEl = document.getElementById('cash-modal-flow');
+  const stockEl = document.getElementById('cash-modal-stock');
+  const opsEl = document.getElementById('cash-modal-ops');
+  const drawEl = document.getElementById('cash-modal-draw');
+  const salesEl = document.getElementById('cash-modal-sales');
   const currEl = document.getElementById('cash-modal-current');
-  const inputEl = document.getElementById('cash-modal-target-input');
 
   if (initEl) initEl.innerText = formatRupiah(state.initialCash || 0);
-  if (flowEl) flowEl.innerText = (netFlow >= 0 ? '+ ' : '- ') + formatRupiah(Math.abs(netFlow));
+  if (stockEl) stockEl.innerText = formatRupiah(flow.totalStock);
+  if (opsEl) opsEl.innerText = formatRupiah(flow.totalOps);
+  if (drawEl) drawEl.innerText = formatRupiah(flow.totalDraw);
+  if (salesEl) salesEl.innerText = formatRupiah(flow.cashSales);
   if (currEl) currEl.innerText = formatRupiah(currentCash);
-  if (inputEl) inputEl.value = Math.max(0, Math.round(currentCash));
 
-  previewCashAdjustment();
+  setCashModalMode(mode || 'initial');
   modal.classList.remove('hidden');
 }
 
@@ -6451,32 +6603,47 @@ function previewCashAdjustment() {
   const inputEl = document.getElementById('cash-modal-target-input');
   const previewEl = document.getElementById('cash-modal-preview');
   if (!inputEl || !previewEl) return;
-  const target = parseInt(inputEl.value, 10);
-  const netFlow = getNetCashFlowFromTransactions();
-  if (Number.isNaN(target) || target < 0) {
+  const val = parseInt(inputEl.value, 10);
+  const flow = getCashFlowBreakdown();
+  if (Number.isNaN(val) || val < 0) {
     previewEl.innerText = 'Masukkan nominal 0 atau lebih.';
     return;
   }
-  const newInitial = target - netFlow;
-  previewEl.innerText = `Kas di Laci akan menjadi ${formatRupiah(target)}. Modal kas awal otomatis diset ke ${formatRupiah(newInitial)} tanpa menghapus riwayat transaksi.`;
+  if (cashModalMode === 'initial') {
+    const sisaKas = val + flow.netFlow;
+    previewEl.innerText = `Modal Awal: ${formatRupiah(val)} − Belanja (${formatRupiah(flow.totalStock)}) − Pengeluaran (${formatRupiah(flow.totalOps)}) − Prive (${formatRupiah(flow.totalDraw)}) + Penjualan Tunai (${formatRupiah(flow.cashSales)}) = Sisa Kas di Laci ${formatRupiah(sisaKas)}.`;
+  } else {
+    const newInitial = val - flow.netFlow;
+    previewEl.innerText = `Kas di Laci diset menjadi ${formatRupiah(val)}. Modal Awal otomatis disesuaikan ke ${formatRupiah(newInitial)} tanpa menghapus riwayat transaksi.`;
+  }
 }
 
 function saveCashDrawerSettings() {
   const inputEl = document.getElementById('cash-modal-target-input');
   if (!inputEl) return;
-  const target = parseInt(inputEl.value, 10);
-  if (Number.isNaN(target) || target < 0) {
-    alert('Masukkan nominal uang kas yang valid (0 atau lebih).');
+  const val = parseInt(inputEl.value, 10);
+  if (Number.isNaN(val) || val < 0) {
+    alert('Masukkan nominal yang valid (0 atau lebih).');
     return;
   }
-  const netFlow = getNetCashFlowFromTransactions();
-  state.initialCash = target - netFlow;
-  saveState();
-  renderAll();
-  closeCashModal();
-  alert(`Uang Kas di Laci berhasil disesuaikan menjadi ${formatRupiah(target)}.`);
+  const flow = getCashFlowBreakdown();
+  if (cashModalMode === 'initial') {
+    state.initialCash = val;
+    saveState();
+    renderAll();
+    closeCashModal();
+    alert(`Modal Awal disimpan: ${formatRupiah(val)}. Sisa Kas di Laci sekarang: ${formatRupiah(val + flow.netFlow)}.`);
+  } else {
+    state.initialCash = val - flow.netFlow;
+    saveState();
+    renderAll();
+    closeCashModal();
+    alert(`Uang Kas di Laci berhasil disesuaikan menjadi ${formatRupiah(val)}.`);
+  }
 }
 
+window.setDashboardTxFilter = setDashboardTxFilter;
+window.setCashModalMode = setCashModalMode;
 window.openCashModal = openCashModal;
 window.closeCashModal = closeCashModal;
 window.setCashQuickAmount = setCashQuickAmount;

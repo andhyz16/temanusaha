@@ -407,42 +407,75 @@
 
       <!-- Rincian Transaksi & Laba Hari Ini -->
       <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div class="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h3 class="font-bold text-slate-900 text-base">Arus Kas & Kalkulasi Laba Hari Ini</h3>
-            <p class="text-xs text-slate-500">Bukan sekadar omzet kotor, tapi laba riil setelah HPP dan operasional</p>
+            <h3 class="font-bold text-slate-900 text-base">Arus Kas, Omzet & Pengeluaran</h3>
+            <p class="text-xs text-slate-500">Modal Awal − Belanja Barang − Pengeluaran − Prive + Penjualan Tunai = Sisa Kas di Laci</p>
           </div>
-          <button onclick="switchTab('cashier')" class="text-xs font-semibold text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 rounded-lg transition-colors">
-            + Catat Transaksi Baru
-          </button>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="openCashModal('initial')" class="text-xs font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-200 px-3 py-1.5 rounded-lg transition-colors">
+              ✏️ Edit Modal Awal
+            </button>
+            <button type="button" onclick="switchTab('cashier'); setCashierMode('ops');" class="text-xs font-semibold text-red-700 hover:text-red-800 bg-red-50 hover:bg-red-100 border border-red-200 px-3 py-1.5 rounded-lg transition-colors">
+              + Catat Pengeluaran
+            </button>
+            <button type="button" onclick="switchTab('cashier'); setCashierMode('sale');" class="text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 rounded-lg transition-colors shadow-sm">
+              + Catat Penjualan
+            </button>
+          </div>
         </div>
 
-        <div class="p-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 text-center border-b border-slate-100 bg-slate-50/50">
-          <div>
-            <span class="text-[11px] font-medium text-slate-500 uppercase">Total Penjualan</span>
-            <div id="detail-total-sales" class="text-lg font-bold text-slate-800 mt-0.5">Rp 0</div>
-            <span id="detail-sales-split" class="text-[10px] text-slate-500">0 Tunai / 0 Bon</span>
+        <div class="p-4 sm:p-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-center border-b border-slate-100 bg-slate-50/50">
+          <div class="bg-white rounded-xl p-2.5 border border-slate-200">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase">Modal Awal</span>
+            <div id="detail-initial-cash" class="text-base font-bold text-slate-800 mt-0.5">Rp 0</div>
+            <button type="button" onclick="openCashModal('initial')" class="text-[10px] text-emerald-700 font-semibold hover:underline">✏️ Ubah modal</button>
           </div>
-          <div>
-            <span class="text-[11px] font-medium text-amber-700 uppercase">Modal Barang (HPP)</span>
-            <div id="detail-total-hpp" class="text-lg font-bold text-amber-700 mt-0.5">Rp 0</div>
-            <span class="text-[10px] text-amber-700">Wajib untuk belanja barang</span>
+          <div class="bg-white rounded-xl p-2.5 border border-amber-200">
+            <span class="text-[10px] font-semibold text-amber-700 uppercase">Belanja Barang</span>
+            <div id="detail-total-stock" class="text-base font-bold text-amber-700 mt-0.5">Rp 0</div>
+            <span id="detail-total-hpp" class="text-[10px] text-amber-700/80 block">HPP: Rp 0</span>
           </div>
-          <div>
-            <span class="text-[11px] font-medium text-slate-500 uppercase">Laba Kotor</span>
-            <div id="detail-gross-profit" class="text-lg font-bold text-slate-800 mt-0.5">Rp 0</div>
-            <span id="detail-gross-margin" class="text-[10px] text-slate-500">Margin: 0%</span>
+          <div class="bg-white rounded-xl p-2.5 border border-emerald-200">
+            <span class="text-[10px] font-semibold text-emerald-700 uppercase">Omzet Penjualan</span>
+            <div id="detail-total-sales" class="text-base font-bold text-emerald-700 mt-0.5">Rp 0</div>
+            <span id="detail-sales-split" class="text-[10px] text-slate-500 block">0 Tunai / 0 Bon</span>
           </div>
-          <div>
-            <span class="text-[11px] font-medium text-red-600 uppercase">Biaya Operasional</span>
-            <div id="detail-total-ops" class="text-lg font-bold text-red-600 mt-0.5">Rp 0</div>
-            <span class="text-[10px] text-slate-500">Plastik, listrik, bensin</span>
+          <div class="bg-white rounded-xl p-2.5 border border-red-200">
+            <span class="text-[10px] font-semibold text-red-600 uppercase">Pengeluaran</span>
+            <div id="detail-total-ops" class="text-base font-bold text-red-600 mt-0.5">Rp 0</div>
+            <span class="text-[10px] text-slate-500 block">Bensin, plastik, listrik</span>
           </div>
-          <div class="col-span-2 sm:col-span-1 bg-emerald-100/60 p-2 rounded-xl">
-            <span class="text-[11px] font-bold text-emerald-800 uppercase">Laba Bersih Riil</span>
-            <div id="detail-net-profit" class="text-lg font-extrabold text-emerald-800 mt-0.5">Rp 0</div>
-            <span class="text-[10px] text-emerald-700 font-medium">Uang hasil jerih payah Anda</span>
+          <div class="bg-emerald-50/80 rounded-xl p-2.5 border border-emerald-200">
+            <span class="text-[10px] font-bold text-emerald-800 uppercase">Laba Bersih</span>
+            <div id="detail-net-profit" class="text-base font-extrabold text-emerald-800 mt-0.5">Rp 0</div>
+            <span id="detail-gross-margin" class="text-[10px] text-emerald-700 font-medium block">Margin: 0%</span>
           </div>
+          <div class="bg-slate-900 text-white rounded-xl p-2.5 border border-slate-800">
+            <span class="text-[10px] font-semibold text-slate-300 uppercase">Sisa Kas Laci</span>
+            <div id="detail-cash-in-hand" class="text-base font-extrabold text-emerald-300 mt-0.5">Rp 0</div>
+            <span id="detail-gross-profit" class="text-[10px] text-slate-300 block">Laba kotor: Rp 0</span>
+          </div>
+        </div>
+
+        <!-- Tab Filter: Semua / Omzet / Belanja Barang / Pengeluaran / Prive -->
+        <div class="px-4 sm:px-5 py-3 border-b border-slate-100 bg-white flex flex-wrap items-center gap-2 text-xs">
+          <button type="button" id="tx-tab-all" onclick="setDashboardTxFilter('all')" class="px-3 py-1.5 rounded-full font-bold bg-slate-900 text-white transition-colors">
+            Semua (<span id="tx-count-all">0</span>)
+          </button>
+          <button type="button" id="tx-tab-sale" onclick="setDashboardTxFilter('sale')" class="px-3 py-1.5 rounded-full font-semibold bg-slate-100 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 transition-colors">
+            💰 Omzet (<span id="tx-count-sale">0</span>)
+          </button>
+          <button type="button" id="tx-tab-expense_stock" onclick="setDashboardTxFilter('expense_stock')" class="px-3 py-1.5 rounded-full font-semibold bg-slate-100 text-slate-700 hover:bg-amber-50 hover:text-amber-800 transition-colors">
+            📦 Belanja Barang (<span id="tx-count-stock">0</span>)
+          </button>
+          <button type="button" id="tx-tab-expense_ops" onclick="setDashboardTxFilter('expense_ops')" class="px-3 py-1.5 rounded-full font-semibold bg-slate-100 text-slate-700 hover:bg-red-50 hover:text-red-700 transition-colors">
+            ⛽ Pengeluaran (<span id="tx-count-ops">0</span>)
+          </button>
+          <button type="button" id="tx-tab-personal_draw" onclick="setDashboardTxFilter('personal_draw')" class="px-3 py-1.5 rounded-full font-semibold bg-slate-100 text-slate-700 hover:bg-purple-50 hover:text-purple-700 transition-colors">
+            🏠 Uang Pribadi (<span id="tx-count-draw">0</span>)
+          </button>
+          <div id="tx-filter-summary" class="sm:ml-auto text-[11px] font-semibold text-slate-500"></div>
         </div>
 
         <!-- Recent Transactions Table -->
@@ -1816,44 +1849,67 @@
   </div>
 
 
-  <!-- Modal 4b: Atur / Sesuaikan Uang Kas di Laci -->
+  <!-- Modal 4b: Atur Modal Awal & Uang Kas di Laci -->
   <div id="modal-edit-cash" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm hidden flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <div>
-          <h3 class="font-bold text-slate-900 text-sm">Atur Uang Kas di Laci</h3>
-          <p class="text-[11px] text-slate-500">Sesuaikan saldo kas agar sama dengan uang tunai asli Anda</p>
+          <h3 class="font-bold text-slate-900 text-sm">Atur Modal Awal & Kas di Laci</h3>
+          <p class="text-[11px] text-slate-500">Modal Awal otomatis dikurangi belanja barang & pengeluaran</p>
         </div>
         <button type="button" onclick="closeCashModal()" class="text-slate-400 hover:text-slate-600 text-lg font-bold">&times;</button>
       </div>
 
+      <!-- Mode Switcher -->
+      <div class="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl text-[11px] font-bold">
+        <button type="button" id="cash-mode-initial" onclick="setCashModalMode('initial')" class="py-2 rounded-lg bg-white text-emerald-700 shadow-sm transition-all">
+          ✏️ Edit Modal Awal
+        </button>
+        <button type="button" id="cash-mode-actual" onclick="setCashModalMode('actual')" class="py-2 rounded-lg text-slate-600 hover:text-slate-900 transition-all">
+          💵 Cocokkan Kas Fisik
+        </button>
+      </div>
+
       <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1">
         <div class="flex justify-between text-slate-600">
-          <span>Modal Kas Awal saat ini:</span>
+          <span>Modal Awal:</span>
           <strong id="cash-modal-initial" class="text-slate-900">Rp 0</strong>
         </div>
-        <div class="flex justify-between text-slate-600">
-          <span>Mutasi transaksi tunai (bersih):</span>
-          <strong id="cash-modal-flow" class="text-slate-900">Rp 0</strong>
+        <div class="flex justify-between text-amber-700">
+          <span>− Belanja Barang (Stok):</span>
+          <strong id="cash-modal-stock">Rp 0</strong>
         </div>
-        <div class="flex justify-between pt-1.5 mt-1 border-t border-slate-200 text-slate-700 font-bold">
-          <span>Kas di Laci saat ini:</span>
+        <div class="flex justify-between text-red-600">
+          <span>− Pengeluaran (Bensin dll):</span>
+          <strong id="cash-modal-ops">Rp 0</strong>
+        </div>
+        <div class="flex justify-between text-purple-600">
+          <span>− Uang Pribadi (Prive):</span>
+          <strong id="cash-modal-draw">Rp 0</strong>
+        </div>
+        <div class="flex justify-between text-emerald-700">
+          <span>+ Penjualan Tunai (Omzet):</span>
+          <strong id="cash-modal-sales">Rp 0</strong>
+        </div>
+        <div class="flex justify-between pt-1.5 mt-1 border-t border-slate-200 text-slate-800 font-bold">
+          <span>Sisa Kas di Laci saat ini:</span>
           <strong id="cash-modal-current" class="text-emerald-700">Rp 0</strong>
         </div>
       </div>
 
       <div class="space-y-2 text-xs">
-        <label class="block font-semibold text-slate-700">Uang Tunai Asli di Laci Sekarang (Rp):</label>
+        <label id="cash-modal-input-label" class="block font-semibold text-slate-700">Masukkan Modal Awal Anda (Rp):</label>
         <input type="number" id="cash-modal-target-input" min="0" step="1000" oninput="previewCashAdjustment()" placeholder="0" class="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-base font-extrabold text-emerald-700 focus:outline-emerald-500">
-        <div class="flex flex-wrap gap-1.5">
+        <div id="cash-quick-buttons" class="flex flex-wrap gap-1.5">
           <button type="button" onclick="setCashQuickAmount(0)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">Rp 0</button>
-          <button type="button" onclick="setCashQuickAmount(100000)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">Rp 100.000</button>
-          <button type="button" onclick="setCashQuickAmount(300000)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">Rp 300.000</button>
-          <button type="button" onclick="setCashQuickAmount(500000)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">Rp 500.000</button>
-          <button type="button" onclick="setCashQuickAmount(1000000)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">Rp 1.000.000</button>
+          <button type="button" onclick="setCashQuickAmount(1000000)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">Rp 1 Jt</button>
+          <button type="button" onclick="setCashQuickAmount(5000000)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">Rp 5 Jt</button>
+          <button type="button" onclick="setCashQuickAmount(10000000)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">Rp 10 Jt</button>
+          <button type="button" onclick="setCashQuickAmount(15000000)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">Rp 15 Jt</button>
+          <button type="button" onclick="setCashQuickAmount(20000000)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">Rp 20 Jt</button>
         </div>
-        <p id="cash-modal-preview" class="text-[11px] text-slate-500 bg-emerald-50/70 border border-emerald-200 rounded-lg p-2">
-          Riwayat transaksi Anda tidak akan terhapus. Aplikasi otomatis menyesuaikan modal kas awal.
+        <p id="cash-modal-preview" class="text-[11px] text-slate-600 bg-emerald-50/70 border border-emerald-200 rounded-lg p-2">
+          Riwayat transaksi Anda tidak akan terhapus.
         </p>
       </div>
 
@@ -1862,7 +1918,7 @@
           Batal
         </button>
         <button type="button" onclick="saveCashDrawerSettings()" class="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-md">
-          Simpan Kas
+          Simpan
         </button>
       </div>
     </div>
@@ -2268,6 +2324,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
   <script src="./src/firebase.js"></script>
   <!-- Embedded Application Logic -->
-  <script src="./src/app.js?v=20.11"></script>
+  <script src="./src/app.js?v=20.12"></script>
 </body>
 </html>
