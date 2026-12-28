@@ -4052,6 +4052,8 @@ function openAddProductModal() {
   if (descInp) descInp.value = '';
   const newHiddenEl = document.getElementById('new-prod-hidden');
   if (newHiddenEl) newHiddenEl.checked = false;
+  const newDeductEl = document.getElementById('new-prod-deduct-cash');
+  if (newDeductEl) newDeductEl.checked = true;
 
   document.getElementById('modal-add-product').classList.remove('hidden');
 }
@@ -4092,6 +4094,9 @@ function submitNewProduct() {
   const descEl = document.getElementById('new-prod-desc');
   const desc = descEl ? descEl.value.trim() : '';
   const isHidden = !!document.getElementById('new-prod-hidden')?.checked;
+  const deductCash = document.getElementById('new-prod-deduct-cash')
+    ? document.getElementById('new-prod-deduct-cash').checked
+    : true;
 
   state.products.push({
     id: 'prod-' + Date.now(),
@@ -4108,10 +4113,26 @@ function submitNewProduct() {
     desc
   });
 
+  let cashNote = '';
+  if (deductCash && cost > 0 && stock > 0) {
+    const totalCost = cost * stock;
+    const now = new Date();
+    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    state.transactions.push({
+      id: 'trx-' + Date.now(),
+      time: timeStr,
+      type: 'expense_stock',
+      description: `Stok Awal: ${name} (${stock} ${unit})`,
+      category: 'Stok Barang',
+      totalAmount: totalCost
+    });
+    cashNote = `\nKas/Modal otomatis berkurang ${formatRupiah(totalCost)} (masuk tab Belanja Barang).`;
+  }
+
   closeAddProductModal();
   saveState({ syncCatalog: true });
   renderAll();
-  alert(`✓ Produk "${name}" berhasil ditambahkan ke Kasir & otomatis dikirim ke Katalog Pembeli!`);
+  alert(`✓ Produk "${name}" berhasil ditambahkan ke Kasir & otomatis dikirim ke Katalog Pembeli!${cashNote}`);
 }
 
 // ==================== FITUR EDIT & HAPUS PRODUK ====================
@@ -4157,6 +4178,8 @@ function openEditProductModal(productId) {
   if (editDescEl) editDescEl.value = prod.desc || '';
   const editHiddenEl = document.getElementById('edit-prod-hidden');
   if (editHiddenEl) editHiddenEl.checked = !!prod.isHidden;
+  const editDeductEl = document.getElementById('edit-prod-deduct-cash');
+  if (editDeductEl) editDeductEl.checked = false;
   const editFileEl = document.getElementById('edit-prod-img-file');
   if (editFileEl) editFileEl.value = '';
   const editUrlEl = document.getElementById('edit-prod-img-url');
@@ -4207,6 +4230,9 @@ function submitEditProduct() {
   const editDescEl = document.getElementById('edit-prod-desc');
   const desc = editDescEl ? editDescEl.value.trim() : (state.products[prodIndex].desc || '');
   const isHidden = !!document.getElementById('edit-prod-hidden')?.checked;
+  const deductCash = !!document.getElementById('edit-prod-deduct-cash')?.checked;
+  const oldStock = Number(state.products[prodIndex].stock) || 0;
+  const stockDelta = stock - oldStock;
 
   state.products[prodIndex] = {
     ...state.products[prodIndex],
@@ -4223,11 +4249,68 @@ function submitEditProduct() {
     desc
   };
 
+  let cashNote = '';
+  if (deductCash && stockDelta > 0 && cost > 0) {
+    const totalCost = stockDelta * cost;
+    const now = new Date();
+    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    state.transactions.push({
+      id: 'trx-' + Date.now(),
+      time: timeStr,
+      type: 'expense_stock',
+      description: `Tambah Stok: ${name} (+${stockDelta} ${unit})`,
+      category: 'Stok Barang',
+      totalAmount: totalCost
+    });
+    cashNote = `\nKas/Modal otomatis berkurang ${formatRupiah(totalCost)} (masuk tab Belanja Barang).`;
+  }
+
   closeEditProductModal();
   saveState({ syncCatalog: true });
   renderAll();
-  alert(`✓ Perubahan produk "${name}" tersimpan & otomatis terupdate di Katalog Pembeli!`);
+  alert(`✓ Perubahan produk "${name}" tersimpan & otomatis terupdate di Katalog Pembeli!${cashNote}`);
 }
+
+function syncInventoryValueToExpenseStock() {
+  const totalAsset = (state.products || []).reduce((acc, p) => acc + ((Number(p.costPrice) || 0) * (Number(p.stock) || 0)), 0);
+  const totalRecordedStock = (state.transactions || [])
+    .filter(t => t.type === 'expense_stock')
+    .reduce((acc, t) => acc + (Number(t.totalAmount) || 0), 0);
+  const diff = totalAsset - totalRecordedStock;
+
+  if (diff <= 0) {
+    alert(
+      `Semua nilai stok sudah tercatat di Belanja Barang.\n` +
+      `• Modal tertahan di stok: ${formatRupiah(totalAsset)}\n` +
+      `• Sudah tercatat di Belanja Barang: ${formatRupiah(totalRecordedStock)}`
+    );
+    return;
+  }
+
+  const ok = confirm(
+    `Sinkronkan stok yang sudah dibelanjakan ke Modal Awal?\n\n` +
+    `• Modal tertahan di stok sekarang: ${formatRupiah(totalAsset)}\n` +
+    `• Sudah tercatat di Belanja Barang: ${formatRupiah(totalRecordedStock)}\n` +
+    `• Selisih belum terpotong: ${formatRupiah(diff)}\n\n` +
+    `Catat selisih ${formatRupiah(diff)} ke tab Belanja Barang agar otomatis mengurangi Sisa Kas di Laci?`
+  );
+  if (!ok) return;
+
+  const now = new Date();
+  const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  state.transactions.push({
+    id: 'trx-' + Date.now(),
+    time: timeStr,
+    type: 'expense_stock',
+    description: 'Sinkronisasi Stok Awal (Modal Tertahan di Toko)',
+    category: 'Stok Barang',
+    totalAmount: diff
+  });
+  saveState();
+  renderAll();
+  alert(`✓ Belanja barang ${formatRupiah(diff)} berhasil dicatat dan langsung memotong Sisa Kas di Laci!`);
+}
+window.syncInventoryValueToExpenseStock = syncInventoryValueToExpenseStock;
 
 function toggleProductHiddenPos(productId) {
   const prod = state.products.find(p => p.id === productId);
@@ -4428,9 +4511,17 @@ function handleProductExcelImport(event) {
 
       let newCount = 0;
       let updateCount = 0;
+      let addedStockValue = 0;
       parsedItems.forEach(item => {
-        if (existingMap.has(item.name.toLowerCase())) updateCount++;
-        else newCount++;
+        if (existingMap.has(item.name.toLowerCase())) {
+          updateCount++;
+          const old = state.products[existingMap.get(item.name.toLowerCase())];
+          const delta = (Number(item.stock) || 0) - (Number(old.stock) || 0);
+          if (delta > 0 && item.costPrice > 0) addedStockValue += delta * item.costPrice;
+        } else {
+          newCount++;
+          if (item.stock > 0 && item.costPrice > 0) addedStockValue += item.stock * item.costPrice;
+        }
       });
 
       const skipNote = skipped > 0 ? `\n(${skipped} baris dilewati karena harga kosong/tidak valid)` : '';
@@ -4441,6 +4532,13 @@ function handleProductExcelImport(event) {
         `Foto & pengaturan diskon/grosir produk lama tetap dipertahankan.\nLanjutkan import & sinkron ke Katalog Pembeli?`
       );
       if (!confirmed) return;
+
+      let recordExpense = false;
+      if (addedStockValue > 0) {
+        recordExpense = confirm(
+          `Catat juga total nilai stok yang masuk (${formatRupiah(addedStockValue)}) ke tab Belanja Barang agar otomatis mengurangi Modal / Kas di Laci?`
+        );
+      }
 
       const catSet = new Set((state.customCategories || []).map(c => c.toLowerCase()));
       if (!Array.isArray(state.customCategories)) state.customCategories = [];
@@ -4486,9 +4584,24 @@ function handleProductExcelImport(event) {
         }
       });
 
+      let cashNote = '';
+      if (recordExpense && addedStockValue > 0) {
+        const now = new Date();
+        const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        state.transactions.push({
+          id: 'trx-' + Date.now(),
+          time: timeStr,
+          type: 'expense_stock',
+          description: `Import Excel (${newCount} baru, ${updateCount} update)`,
+          category: 'Stok Barang',
+          totalAmount: addedStockValue
+        });
+        cashNote = `\nKas/Modal berkurang ${formatRupiah(addedStockValue)} (tab Belanja Barang).`;
+      }
+
       saveState({ syncCatalog: true });
       renderAll();
-      alert(`✅ Import Excel selesai! ${newCount} produk baru & ${updateCount} produk diperbarui, dan otomatis disinkronkan ke Katalog Pembeli.`);
+      alert(`✅ Import Excel selesai! ${newCount} produk baru & ${updateCount} produk diperbarui, dan otomatis disinkronkan ke Katalog Pembeli.${cashNote}`);
     } catch (err) {
       alert('Gagal membaca file Excel: ' + err.message);
     } finally {
