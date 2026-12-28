@@ -4279,11 +4279,17 @@ function renderDebts(metrics) {
             <button onclick="openWaModal('${c.id}')" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold shadow-sm">
               💬 Ingatkan via WA
             </button>
+            <button onclick="openEditDebtModal('${c.id}')" class="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-bold">
+              ✏️ Edit
+            </button>
             <button onclick="settleDebt('${c.id}')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-[11px] font-bold">
               Bayar Lunas
             </button>
           ` : `
-            <span class="text-xs text-slate-400 font-medium">Tidak ada utang</span>
+            <span class="text-xs text-slate-400 font-medium mr-1">Lunas</span>
+            <button onclick="openEditDebtModal('${c.id}')" class="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-bold">
+              ✏️ Edit
+            </button>
           `}
         </td>
       </tr>
@@ -4292,6 +4298,49 @@ function renderDebts(metrics) {
 }
 
 function openAddDebtModal() {
+  const editIdEl = document.getElementById('debt-edit-id');
+  if (editIdEl) editIdEl.value = '';
+  document.getElementById('new-debt-name').value = '';
+  document.getElementById('new-debt-phone').value = '';
+  document.getElementById('new-debt-amount').value = '';
+  document.getElementById('new-debt-notes').value = '';
+  document.getElementById('new-debt-due').value = '';
+
+  const titleEl = document.getElementById('debt-modal-title');
+  if (titleEl) titleEl.innerText = 'Catat Bon Pelanggan Baru';
+  const submitBtn = document.getElementById('debt-submit-btn');
+  if (submitBtn) {
+    submitBtn.innerText = 'Simpan Catatan Piutang';
+    submitBtn.className = 'w-full py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs shadow-md';
+  }
+  const deleteBtn = document.getElementById('debt-delete-btn');
+  if (deleteBtn) deleteBtn.classList.add('hidden');
+
+  document.getElementById('modal-add-debt').classList.remove('hidden');
+}
+
+function openEditDebtModal(customerId) {
+  const cust = state.customers.find(c => c.id === customerId);
+  if (!cust) return;
+
+  const editIdEl = document.getElementById('debt-edit-id');
+  if (editIdEl) editIdEl.value = cust.id;
+  document.getElementById('new-debt-name').value = cust.name || '';
+  document.getElementById('new-debt-phone').value = cust.phone || '';
+  document.getElementById('new-debt-amount').value = cust.debtAmount ?? 0;
+  document.getElementById('new-debt-notes').value = cust.notes || '';
+  document.getElementById('new-debt-due').value = cust.dueDate || '';
+
+  const titleEl = document.getElementById('debt-modal-title');
+  if (titleEl) titleEl.innerText = 'Edit Catatan Bon / Piutang';
+  const submitBtn = document.getElementById('debt-submit-btn');
+  if (submitBtn) {
+    submitBtn.innerText = 'Simpan Perubahan';
+    submitBtn.className = 'w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-md';
+  }
+  const deleteBtn = document.getElementById('debt-delete-btn');
+  if (deleteBtn) deleteBtn.classList.remove('hidden');
+
   document.getElementById('modal-add-debt').classList.remove('hidden');
 }
 
@@ -4300,14 +4349,39 @@ function closeAddDebtModal() {
 }
 
 function submitNewDebt() {
+  const editIdEl = document.getElementById('debt-edit-id');
+  const editId = editIdEl ? editIdEl.value.trim() : '';
   const name = document.getElementById('new-debt-name').value.trim();
   const phone = document.getElementById('new-debt-phone').value.trim() || '0812000000';
-  const amount = parseInt(document.getElementById('new-debt-amount').value, 10);
+  const rawAmount = document.getElementById('new-debt-amount').value;
+  const amount = parseInt(rawAmount, 10);
   const notes = document.getElementById('new-debt-notes').value.trim();
   const dueDate = document.getElementById('new-debt-due').value;
 
-  if (!name || !amount || amount <= 0 || !dueDate) {
-    alert('Mohon isi nama pelanggan, nominal utang, dan tanggal jatuh tempo!');
+  if (!name || Number.isNaN(amount) || amount < 0 || (!editId && amount <= 0) || !dueDate) {
+    alert(editId
+      ? 'Mohon isi nama pelanggan, nominal utang (0 atau lebih), dan tanggal jatuh tempo!'
+      : 'Mohon isi nama pelanggan, nominal utang, dan tanggal jatuh tempo!');
+    return;
+  }
+
+  if (editId) {
+    const cust = state.customers.find(c => c.id === editId);
+    if (!cust) {
+      alert('Data bon tidak ditemukan.');
+      closeAddDebtModal();
+      return;
+    }
+    cust.name = name;
+    cust.phone = phone;
+    cust.debtAmount = amount;
+    cust.notes = notes;
+    cust.dueDate = dueDate;
+
+    closeAddDebtModal();
+    saveState();
+    renderAll();
+    alert(`Catatan bon ${name} berhasil diperbarui (${formatRupiah(amount)}).`);
     return;
   }
 
@@ -4324,6 +4398,23 @@ function submitNewDebt() {
   saveState();
   renderAll();
   alert(`Catatan piutang ${name} sebesar ${formatRupiah(amount)} berhasil disimpan.`);
+}
+
+function deleteDebtFromModal() {
+  const editIdEl = document.getElementById('debt-edit-id');
+  const editId = editIdEl ? editIdEl.value.trim() : '';
+  if (!editId) return;
+
+  const cust = state.customers.find(c => c.id === editId);
+  if (!cust) return;
+
+  if (confirm(`Yakin ingin menghapus catatan bon "${cust.name}" (${formatRupiah(cust.debtAmount)})?`)) {
+    state.customers = state.customers.filter(c => c.id !== editId);
+    closeAddDebtModal();
+    saveState();
+    renderAll();
+    alert(`Catatan bon "${cust.name}" berhasil dihapus.`);
+  }
 }
 
 function settleDebt(customerId) {

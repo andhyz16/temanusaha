@@ -1769,13 +1769,15 @@
   </div>
 
 
-  <!-- Modal 4: Tambah Bon Piutang Baru -->
+  <!-- Modal 4: Tambah / Edit Bon Piutang -->
   <div id="modal-add-debt" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm hidden flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="font-bold text-slate-900 text-sm">Catat Bon Pelanggan Baru</h3>
+        <h3 id="debt-modal-title" class="font-bold text-slate-900 text-sm">Catat Bon Pelanggan Baru</h3>
         <button onclick="closeAddDebtModal()" class="text-slate-400 hover:text-slate-600 text-lg font-bold">&times;</button>
       </div>
+
+      <input type="hidden" id="debt-edit-id" value="">
 
       <div class="space-y-3 text-xs">
         <div>
@@ -1788,7 +1790,7 @@
         </div>
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Nominal Utang (Rp):</label>
-          <input type="number" id="new-debt-amount" placeholder="0" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-bold text-red-600 focus:outline-red-500">
+          <input type="number" id="new-debt-amount" placeholder="0" min="0" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-bold text-red-600 focus:outline-red-500">
         </div>
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Catatan Barang yang Diberikan:</label>
@@ -1800,9 +1802,14 @@
         </div>
       </div>
 
-      <button onclick="submitNewDebt()" class="w-full py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs shadow-md">
-        Simpan Catatan Piutang
-      </button>
+      <div class="space-y-2 pt-1">
+        <button id="debt-submit-btn" onclick="submitNewDebt()" class="w-full py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs shadow-md">
+          Simpan Catatan Piutang
+        </button>
+        <button id="debt-delete-btn" type="button" onclick="deleteDebtFromModal()" class="hidden w-full py-2 bg-slate-100 hover:bg-red-50 text-red-600 border border-slate-200 hover:border-red-200 font-semibold rounded-xl text-xs transition-colors">
+          🗑️ Hapus Catatan Bon Ini
+        </button>
+      </div>
     </div>
   </div>
 
@@ -2206,6 +2213,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
   <script src="./src/firebase.js"></script>
   <!-- Embedded Application Logic -->
-  <script src="./src/app.js?v=20.9"></script>
+  <script src="./src/app.js?v=20.10"></script>
 </body>
 </html>
