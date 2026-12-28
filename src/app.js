@@ -3215,11 +3215,12 @@ function renderDashboardTransactionsTable() {
       expense_ops: 'Belum ada pengeluaran operasional (bensin, plastik, listrik dll). Klik "+ Catat Pengeluaran".',
       personal_draw: 'Belum ada pengambilan uang pribadi (prive).'
     };
-    tbody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-slate-400">${emptyMsg[dashboardTxFilter] || 'Tidak ada data.'}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="text-center py-6 text-slate-400">${emptyMsg[dashboardTxFilter] || 'Tidak ada data.'}</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = filtered.slice().reverse().map(t => {
+  tbody.innerHTML = filtered.slice().reverse().map((t, revIdx) => {
+    if (!t.id) t.id = 'trx-auto-' + Date.now() + '-' + revIdx;
     let typeBadge = '';
     let profitBadge = '';
     let desc = '';
@@ -3246,15 +3247,270 @@ function renderDashboardTransactionsTable() {
 
     return `
       <tr class="hover:bg-slate-50 transition-colors">
-        <td class="py-2.5 px-4 text-slate-500">${t.time || '12:00'}</td>
-        <td class="py-2.5 px-4">${typeBadge}</td>
+        <td class="py-2.5 px-4 text-slate-500 whitespace-nowrap">${t.time || '12:00'}</td>
+        <td class="py-2.5 px-4 whitespace-nowrap">${typeBadge}</td>
         <td class="py-2.5 px-4 text-slate-800 max-w-xs truncate">${desc}</td>
-        <td class="py-2.5 px-4">${methodLabel}</td>
-        <td class="py-2.5 px-4 text-right font-bold text-slate-900">${formatRupiah(t.totalAmount)}</td>
-        <td class="py-2.5 px-4 text-right">${profitBadge}</td>
+        <td class="py-2.5 px-4 whitespace-nowrap">${methodLabel}</td>
+        <td class="py-2.5 px-4 text-right font-bold text-slate-900 whitespace-nowrap">${formatRupiah(t.totalAmount)}</td>
+        <td class="py-2.5 px-4 text-right whitespace-nowrap">${profitBadge}</td>
+        <td class="py-2.5 px-4 text-center whitespace-nowrap">
+          <button type="button" onclick="openEditTransactionModal('${t.id}')" class="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-bold">
+            ✏️ Edit
+          </button>
+        </td>
       </tr>
     `;
   }).join('');
+}
+
+let editTxItemsDraft = [];
+
+function findProductForTxItem(item) {
+  if (!item) return null;
+  if ((item.name || '').startsWith('Pelunasan Bon:')) return null;
+  if (item.productId) {
+    const byPid = state.products.find(p => p.id === item.productId);
+    if (byPid) return byPid;
+  }
+  if (item.id) {
+    const byId = state.products.find(p => p.id === item.id);
+    if (byId) return byId;
+  }
+  const targetName = String(item.name || '').trim().toLowerCase();
+  if (!targetName) return null;
+  return state.products.find(p => String(p.name || '').trim().toLowerCase() === targetName) || null;
+}
+
+function openEditTransactionModal(txId) {
+  const tx = (state.transactions || []).find(t => t.id === txId);
+  if (!tx) return;
+
+  const modal = document.getElementById('modal-edit-tx');
+  if (!modal) return;
+
+  const titleMap = {
+    sale: 'Edit Transaksi Penjualan (Omzet)',
+    expense_ops: 'Edit Pengeluaran Operasional',
+    expense_stock: 'Edit Belanja Barang (Stok)',
+    personal_draw: 'Edit Uang Pribadi (Prive)'
+  };
+  document.getElementById('edit-tx-id').value = tx.id;
+  document.getElementById('edit-tx-title').innerText = titleMap[tx.type] || 'Edit Transaksi';
+  document.getElementById('edit-tx-time').value = tx.time || '12:00';
+
+  const payWrap = document.getElementById('edit-tx-payment-wrap');
+  const catWrap = document.getElementById('edit-tx-category-wrap');
+  const saleFields = document.getElementById('edit-tx-sale-fields');
+  const genFields = document.getElementById('edit-tx-general-fields');
+  const stockNote = document.getElementById('edit-tx-stock-note');
+
+  payWrap.classList.add('hidden');
+  catWrap.classList.add('hidden');
+  saleFields.classList.add('hidden');
+  genFields.classList.add('hidden');
+  stockNote.classList.add('hidden');
+
+  if (tx.type === 'sale') {
+    payWrap.classList.remove('hidden');
+    saleFields.classList.remove('hidden');
+    document.getElementById('edit-tx-payment').value = tx.paymentMethod === 'debt' ? 'debt' : 'cash';
+    document.getElementById('edit-tx-customer').value = tx.customer || '';
+    document.getElementById('edit-tx-sync-stock').checked = true;
+
+    editTxItemsDraft = JSON.parse(JSON.stringify(
+      (tx.items && tx.items.length > 0)
+        ? tx.items
+        : [{ name: 'Penjualan', qty: 1, price: Number(tx.totalAmount) || 0, cost: Number(tx.totalCost) || 0 }]
+    ));
+    renderEditTxItems();
+  } else {
+    genFields.classList.remove('hidden');
+    document.getElementById('edit-tx-desc').value = tx.description || '';
+    document.getElementById('edit-tx-amount').value = Number(tx.totalAmount) || 0;
+
+    if (tx.type === 'expense_ops') {
+      catWrap.classList.remove('hidden');
+      const catEl = document.getElementById('edit-tx-category');
+      const existingVal = tx.category || 'Lain-lain';
+      if (!Array.from(catEl.options).some(o => o.value === existingVal)) {
+        const opt = document.createElement('option');
+        opt.value = existingVal;
+        opt.textContent = existingVal;
+        catEl.appendChild(opt);
+      }
+      catEl.value = existingVal;
+    } else if (tx.type === 'expense_stock') {
+      stockNote.classList.remove('hidden');
+    }
+  }
+
+  modal.classList.remove('hidden');
+}
+
+function renderEditTxItems() {
+  const container = document.getElementById('edit-tx-items-container');
+  if (!container) return;
+
+  if (editTxItemsDraft.length === 0) {
+    container.innerHTML = `<div class="p-3 text-center text-slate-400 border border-dashed border-slate-200 rounded-xl">Tidak ada item. Anda bisa menghapus transaksi ini di bawah.</div>`;
+    recalcEditTxSaleTotals();
+    return;
+  }
+
+  container.innerHTML = editTxItemsDraft.map((item, idx) => `
+    <div class="p-2.5 border border-slate-200 rounded-xl bg-slate-50 space-y-2">
+      <div class="flex items-center justify-between gap-2 min-w-0">
+        <span class="font-bold text-slate-800 truncate">${item.name || 'Item'}</span>
+        ${editTxItemsDraft.length > 1 ? `<button type="button" onclick="removeEditTxItem(${idx})" class="text-[10px] font-bold text-red-600 hover:bg-red-50 px-1.5 py-0.5 rounded shrink-0">Hapus</button>` : ''}
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div>
+          <label class="block text-[10px] text-slate-500">Qty</label>
+          <input type="number" min="1" value="${Number(item.qty) || 1}" oninput="updateEditTxItem(${idx}, 'qty', this.value)" class="w-full border border-slate-200 bg-white rounded-lg px-2 py-1 text-xs font-bold">
+        </div>
+        <div>
+          <label class="block text-[10px] text-slate-500">Harga Jual</label>
+          <input type="number" min="0" value="${Number(item.price) || 0}" oninput="updateEditTxItem(${idx}, 'price', this.value)" class="w-full border border-slate-200 bg-white rounded-lg px-2 py-1 text-xs font-bold">
+        </div>
+        <div>
+          <label class="block text-[10px] text-slate-500">Modal/HPP</label>
+          <input type="number" min="0" value="${Number(item.cost) || 0}" oninput="updateEditTxItem(${idx}, 'cost', this.value)" class="w-full border border-slate-200 bg-white rounded-lg px-2 py-1 text-xs">
+        </div>
+      </div>
+    </div>
+  `).join('');
+
+  recalcEditTxSaleTotals();
+}
+
+function updateEditTxItem(idx, field, val) {
+  if (!editTxItemsDraft[idx]) return;
+  const num = parseInt(val, 10);
+  editTxItemsDraft[idx][field] = Number.isNaN(num) || num < 0 ? 0 : num;
+  if (field === 'qty' && editTxItemsDraft[idx].qty < 1) editTxItemsDraft[idx].qty = 1;
+  recalcEditTxSaleTotals();
+}
+
+function removeEditTxItem(idx) {
+  editTxItemsDraft.splice(idx, 1);
+  renderEditTxItems();
+}
+
+function recalcEditTxSaleTotals() {
+  let totalAmount = 0;
+  let totalCost = 0;
+  editTxItemsDraft.forEach(item => {
+    const qty = Number(item.qty) || 0;
+    totalAmount += qty * (Number(item.price) || 0);
+    totalCost += qty * (Number(item.cost) || 0);
+  });
+  const totalEl = document.getElementById('edit-tx-sale-total');
+  const profitEl = document.getElementById('edit-tx-sale-profit');
+  if (totalEl) totalEl.innerText = formatRupiah(totalAmount);
+  if (profitEl) profitEl.innerText = `Laba kotor: ${formatRupiah(totalAmount - totalCost)}`;
+}
+
+function closeEditTxModal() {
+  const modal = document.getElementById('modal-edit-tx');
+  if (modal) modal.classList.add('hidden');
+}
+
+function saveEditedTransaction() {
+  const txId = document.getElementById('edit-tx-id').value;
+  const tx = (state.transactions || []).find(t => t.id === txId);
+  if (!tx) {
+    closeEditTxModal();
+    return;
+  }
+
+  const newTime = document.getElementById('edit-tx-time').value.trim() || tx.time || '12:00';
+  let didSyncCatalog = false;
+
+  if (tx.type === 'sale') {
+    if (editTxItemsDraft.length === 0) {
+      alert('Minimal harus ada 1 barang. Kalau ingin membatalkan penjualan, klik "Hapus Transaksi Ini".');
+      return;
+    }
+    const syncStock = document.getElementById('edit-tx-sync-stock').checked;
+    if (syncStock) {
+      // Kembalikan stok lama
+      (tx.items || []).forEach(oldItem => {
+        const prod = findProductForTxItem(oldItem);
+        if (prod) prod.stock = Math.max(0, (Number(prod.stock) || 0) + (Number(oldItem.qty) || 0));
+      });
+      // Kurangi stok baru
+      editTxItemsDraft.forEach(newItem => {
+        const prod = findProductForTxItem(newItem);
+        if (prod) prod.stock = Math.max(0, (Number(prod.stock) || 0) - (Number(newItem.qty) || 0));
+      });
+      didSyncCatalog = true;
+    }
+
+    let totalAmount = 0;
+    let totalCost = 0;
+    editTxItemsDraft.forEach(i => {
+      const qty = Math.max(1, Number(i.qty) || 1);
+      i.qty = qty;
+      i.price = Math.max(0, Number(i.price) || 0);
+      i.cost = Math.max(0, Number(i.cost) || 0);
+      totalAmount += qty * i.price;
+      totalCost += qty * i.cost;
+    });
+
+    tx.time = newTime;
+    tx.customer = document.getElementById('edit-tx-customer').value.trim() || 'Pelanggan Umum';
+    tx.paymentMethod = document.getElementById('edit-tx-payment').value === 'debt' ? 'debt' : 'cash';
+    tx.status = tx.paymentMethod === 'cash' ? 'paid' : 'pending';
+    tx.items = JSON.parse(JSON.stringify(editTxItemsDraft));
+    tx.totalAmount = totalAmount;
+    tx.totalCost = totalCost;
+    tx.grossProfit = totalAmount - totalCost;
+  } else {
+    const newDesc = document.getElementById('edit-tx-desc').value.trim();
+    const newAmount = parseInt(document.getElementById('edit-tx-amount').value, 10);
+    if (!newDesc || Number.isNaN(newAmount) || newAmount < 0) {
+      alert('Mohon isi keterangan dan nominal yang valid (0 atau lebih).');
+      return;
+    }
+    tx.time = newTime;
+    tx.description = newDesc;
+    tx.totalAmount = newAmount;
+    if (tx.type === 'expense_ops') {
+      tx.category = document.getElementById('edit-tx-category').value || 'Lain-lain';
+    }
+  }
+
+  closeEditTxModal();
+  saveState(didSyncCatalog ? { syncCatalog: true } : undefined);
+  renderAll();
+  alert('Transaksi berhasil diperbarui!');
+}
+
+function deleteTransactionFromModal() {
+  const txId = document.getElementById('edit-tx-id').value;
+  const tx = (state.transactions || []).find(t => t.id === txId);
+  if (!tx) return;
+
+  const confirmMsg = tx.type === 'sale'
+    ? `Yakin ingin menghapus transaksi penjualan "${tx.customer || 'Pelanggan'}" (${formatRupiah(tx.totalAmount)})?`
+    : `Yakin ingin menghapus transaksi "${tx.description || tx.type}" (${formatRupiah(tx.totalAmount)})?`;
+
+  if (!confirm(confirmMsg)) return;
+
+  let didSyncCatalog = false;
+  if (tx.type === 'sale' && document.getElementById('edit-tx-sync-stock').checked) {
+    (tx.items || []).forEach(oldItem => {
+      const prod = findProductForTxItem(oldItem);
+      if (prod) prod.stock = Math.max(0, (Number(prod.stock) || 0) + (Number(oldItem.qty) || 0));
+    });
+    didSyncCatalog = true;
+  }
+
+  state.transactions = state.transactions.filter(t => t.id !== txId);
+  closeEditTxModal();
+  saveState(didSyncCatalog ? { syncCatalog: true } : undefined);
+  renderAll();
+  alert('Transaksi berhasil dihapus.');
 }
 
 // ==================== TAB 2: CATAT CEPAT (KASIR) ====================
@@ -6643,6 +6899,12 @@ function saveCashDrawerSettings() {
 }
 
 window.setDashboardTxFilter = setDashboardTxFilter;
+window.openEditTransactionModal = openEditTransactionModal;
+window.closeEditTxModal = closeEditTxModal;
+window.updateEditTxItem = updateEditTxItem;
+window.removeEditTxItem = removeEditTxItem;
+window.saveEditedTransaction = saveEditedTransaction;
+window.deleteTransactionFromModal = deleteTransactionFromModal;
 window.setCashModalMode = setCashModalMode;
 window.openCashModal = openCashModal;
 window.closeCashModal = closeCashModal;
