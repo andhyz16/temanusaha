@@ -319,10 +319,10 @@
         </button>
 
         <!-- Quick Cash Pill -->
-        <div class="flex flex-col items-end px-3 py-1 bg-slate-100 rounded-lg border border-slate-200 cursor-pointer whitespace-nowrap" onclick="selectMenu('dashboard')" title="Uang Kas di Laci">
-          <span class="text-[10px] text-slate-500 uppercase tracking-wide font-medium">Kas di Laci</span>
+        <button type="button" onclick="openCashModal()" class="flex flex-col items-end px-3 py-1 bg-slate-100 hover:bg-emerald-50 rounded-lg border border-slate-200 hover:border-emerald-300 cursor-pointer whitespace-nowrap transition-colors" title="Klik untuk atur / koreksi uang kas di laci">
+          <span class="text-[10px] text-slate-500 uppercase tracking-wide font-medium">Kas di Laci ✏️</span>
           <span id="header-cash-in-hand" class="text-xs font-bold text-emerald-700">Rp 0</span>
-        </div>
+        </button>
       </div>
     </div>
   </header>
@@ -345,11 +345,13 @@
         <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm flex flex-col justify-between">
           <div class="flex items-center justify-between text-slate-500 mb-2">
             <span class="text-xs font-semibold uppercase tracking-wider">Uang Kas di Laci</span>
-            <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">💵</div>
+            <button type="button" onclick="openCashModal()" class="text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-lg transition-colors">
+              ✏️ Atur
+            </button>
           </div>
           <div>
             <div id="metric-cash-in-hand" class="text-2xl font-extrabold text-slate-900">Rp 0</div>
-            <p class="text-xs text-slate-500 mt-1">Uang tunai fisik yang ada di toko saat ini</p>
+            <p id="metric-cash-breakdown" class="text-xs text-slate-500 mt-1">Uang tunai fisik yang ada di toko saat ini</p>
           </div>
         </div>
 
@@ -1814,6 +1816,59 @@
   </div>
 
 
+  <!-- Modal 4b: Atur / Sesuaikan Uang Kas di Laci -->
+  <div id="modal-edit-cash" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 class="font-bold text-slate-900 text-sm">Atur Uang Kas di Laci</h3>
+          <p class="text-[11px] text-slate-500">Sesuaikan saldo kas agar sama dengan uang tunai asli Anda</p>
+        </div>
+        <button type="button" onclick="closeCashModal()" class="text-slate-400 hover:text-slate-600 text-lg font-bold">&times;</button>
+      </div>
+
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1">
+        <div class="flex justify-between text-slate-600">
+          <span>Modal Kas Awal saat ini:</span>
+          <strong id="cash-modal-initial" class="text-slate-900">Rp 0</strong>
+        </div>
+        <div class="flex justify-between text-slate-600">
+          <span>Mutasi transaksi tunai (bersih):</span>
+          <strong id="cash-modal-flow" class="text-slate-900">Rp 0</strong>
+        </div>
+        <div class="flex justify-between pt-1.5 mt-1 border-t border-slate-200 text-slate-700 font-bold">
+          <span>Kas di Laci saat ini:</span>
+          <strong id="cash-modal-current" class="text-emerald-700">Rp 0</strong>
+        </div>
+      </div>
+
+      <div class="space-y-2 text-xs">
+        <label class="block font-semibold text-slate-700">Uang Tunai Asli di Laci Sekarang (Rp):</label>
+        <input type="number" id="cash-modal-target-input" min="0" step="1000" oninput="previewCashAdjustment()" placeholder="0" class="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-base font-extrabold text-emerald-700 focus:outline-emerald-500">
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" onclick="setCashQuickAmount(0)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">Rp 0</button>
+          <button type="button" onclick="setCashQuickAmount(100000)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">Rp 100.000</button>
+          <button type="button" onclick="setCashQuickAmount(300000)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">Rp 300.000</button>
+          <button type="button" onclick="setCashQuickAmount(500000)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">Rp 500.000</button>
+          <button type="button" onclick="setCashQuickAmount(1000000)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">Rp 1.000.000</button>
+        </div>
+        <p id="cash-modal-preview" class="text-[11px] text-slate-500 bg-emerald-50/70 border border-emerald-200 rounded-lg p-2">
+          Riwayat transaksi Anda tidak akan terhapus. Aplikasi otomatis menyesuaikan modal kas awal.
+        </p>
+      </div>
+
+      <div class="flex gap-2 pt-1">
+        <button type="button" onclick="closeCashModal()" class="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs">
+          Batal
+        </button>
+        <button type="button" onclick="saveCashDrawerSettings()" class="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-md">
+          Simpan Kas
+        </button>
+      </div>
+    </div>
+  </div>
+
+
   <!-- Modal 5: Perpanjang Sewa / Pembayaran Modal -->
   <div id="modal-payment" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-md w-full p-6 space-y-5 shadow-2xl">
@@ -2213,6 +2268,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
   <script src="./src/firebase.js"></script>
   <!-- Embedded Application Logic -->
-  <script src="./src/app.js?v=20.10"></script>
+  <script src="./src/app.js?v=20.11"></script>
 </body>
 </html>

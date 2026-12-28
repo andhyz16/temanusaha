@@ -2503,7 +2503,7 @@ function loadStoreData(storeObj) {
       products: demo.products,
       customers: demo.customers,
       transactions: demo.transactions,
-      initialCash: demo.initialCash || 1250000,
+      initialCash: demo.initialCash !== undefined && demo.initialCash !== null ? Number(demo.initialCash) : 1250000,
       storeProfile: {
         name: storeObj.storeName,
         type: storeObj.businessType || 'Usaha UMKM',
@@ -2528,7 +2528,7 @@ function loadStoreData(storeObj) {
   state.products = storeData.products || [];
   state.customers = storeData.customers || [];
   state.transactions = storeData.transactions || [];
-  state.initialCash = storeData.initialCash || 1250000;
+  state.initialCash = storeData.initialCash !== undefined && storeData.initialCash !== null ? Number(storeData.initialCash) : 1250000;
   if (storeData.storeProfile) {
     state.storeProfile = { ...DEFAULT_STORE_PROFILE, ...storeData.storeProfile };
   }
@@ -2554,7 +2554,7 @@ function initApp() {
   if (savedState) {
     try {
       const parsed = JSON.parse(savedState);
-      state.initialCash = parsed.initialCash || 1250000;
+      state.initialCash = parsed.initialCash !== undefined && parsed.initialCash !== null ? Number(parsed.initialCash) : 1250000;
       state.products = parsed.products || DEFAULT_PRODUCTS;
       state.customers = parsed.customers || DEFAULT_CUSTOMERS;
       state.transactions = parsed.transactions || DEFAULT_TRANSACTIONS;
@@ -2998,6 +2998,10 @@ function renderDashboard(metrics) {
 
   // 2. 4 Kartu Finansial
   document.getElementById('metric-cash-in-hand').innerText = formatRupiah(metrics.cashInHand);
+  const cashBreakdownEl = document.getElementById('metric-cash-breakdown');
+  if (cashBreakdownEl) {
+    cashBreakdownEl.innerText = `Kas awal: ${formatRupiah(state.initialCash)} • Klik "Atur" untuk ubah`;
+  }
   document.getElementById('metric-locked-fund').innerText = formatRupiah(metrics.lockedRestockFund);
   document.getElementById('metric-safe-draw').innerText = formatRupiah(metrics.safePersonalAllowance);
   document.getElementById('metric-personal-draw').innerText = formatRupiah(metrics.totalPersonalDraw);
@@ -6396,6 +6400,88 @@ function redeemActivationPin() {
 }
 
 // Export fungsi global ke window agar dapat dipanggil dari HTML onclick / onchange
+function getNetCashFlowFromTransactions() {
+  let cashSales = 0;
+  let totalOps = 0;
+  let totalStock = 0;
+  let totalDraw = 0;
+  (state.transactions || []).forEach(t => {
+    if (t.type === 'sale' && t.paymentMethod === 'cash') cashSales += Number(t.totalAmount) || 0;
+    else if (t.type === 'expense_ops') totalOps += Number(t.totalAmount) || 0;
+    else if (t.type === 'expense_stock') totalStock += Number(t.totalAmount) || 0;
+    else if (t.type === 'personal_draw') totalDraw += Number(t.totalAmount) || 0;
+  });
+  return cashSales - totalOps - totalStock - totalDraw;
+}
+
+function openCashModal() {
+  const modal = document.getElementById('modal-edit-cash');
+  if (!modal) return;
+  const netFlow = getNetCashFlowFromTransactions();
+  const currentCash = (Number(state.initialCash) || 0) + netFlow;
+
+  const initEl = document.getElementById('cash-modal-initial');
+  const flowEl = document.getElementById('cash-modal-flow');
+  const currEl = document.getElementById('cash-modal-current');
+  const inputEl = document.getElementById('cash-modal-target-input');
+
+  if (initEl) initEl.innerText = formatRupiah(state.initialCash || 0);
+  if (flowEl) flowEl.innerText = (netFlow >= 0 ? '+ ' : '- ') + formatRupiah(Math.abs(netFlow));
+  if (currEl) currEl.innerText = formatRupiah(currentCash);
+  if (inputEl) inputEl.value = Math.max(0, Math.round(currentCash));
+
+  previewCashAdjustment();
+  modal.classList.remove('hidden');
+}
+
+function closeCashModal() {
+  const modal = document.getElementById('modal-edit-cash');
+  if (modal) modal.classList.add('hidden');
+}
+
+function setCashQuickAmount(val) {
+  const inputEl = document.getElementById('cash-modal-target-input');
+  if (inputEl) {
+    inputEl.value = Number(val) || 0;
+    previewCashAdjustment();
+  }
+}
+
+function previewCashAdjustment() {
+  const inputEl = document.getElementById('cash-modal-target-input');
+  const previewEl = document.getElementById('cash-modal-preview');
+  if (!inputEl || !previewEl) return;
+  const target = parseInt(inputEl.value, 10);
+  const netFlow = getNetCashFlowFromTransactions();
+  if (Number.isNaN(target) || target < 0) {
+    previewEl.innerText = 'Masukkan nominal 0 atau lebih.';
+    return;
+  }
+  const newInitial = target - netFlow;
+  previewEl.innerText = `Kas di Laci akan menjadi ${formatRupiah(target)}. Modal kas awal otomatis diset ke ${formatRupiah(newInitial)} tanpa menghapus riwayat transaksi.`;
+}
+
+function saveCashDrawerSettings() {
+  const inputEl = document.getElementById('cash-modal-target-input');
+  if (!inputEl) return;
+  const target = parseInt(inputEl.value, 10);
+  if (Number.isNaN(target) || target < 0) {
+    alert('Masukkan nominal uang kas yang valid (0 atau lebih).');
+    return;
+  }
+  const netFlow = getNetCashFlowFromTransactions();
+  state.initialCash = target - netFlow;
+  saveState();
+  renderAll();
+  closeCashModal();
+  alert(`Uang Kas di Laci berhasil disesuaikan menjadi ${formatRupiah(target)}.`);
+}
+
+window.openCashModal = openCashModal;
+window.closeCashModal = closeCashModal;
+window.setCashQuickAmount = setCashQuickAmount;
+window.previewCashAdjustment = previewCashAdjustment;
+window.saveCashDrawerSettings = saveCashDrawerSettings;
 window.handleStoreLogoUpload = handleStoreLogoUpload;
 window.renderLogoElement = renderLogoElement;
 window.getDemoDataForBusinessType = getDemoDataForBusinessType;
